@@ -3961,7 +3961,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
           h('button', { class: 'btn', type: 'button', onclick: () => copy(x.code) }, 'Copy ID'),
           h('button', { class: 'btn', type: 'button', onclick: () => { const n = prompt('Edit invitation note', x.note || ''); if (n !== null) act({ action: 'edit', code: x.code, note: n }); } }, 'Edit'),
           x.status === 'available' ? h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'revoke', code: x.code }, 'Revogar este código?') }, 'Revogar') : null,
-          x.status !== 'reserved' ? h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'delete', code: x.code }, 'Delete this invitation? This does not delete the user or their books.') }, 'Apagar') : null))));
+          h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'delete', code: x.code }, 'Delete this invitation? This does not delete the user or their books.') }, 'Apagar')))));
     };
     const gen = h('button', { class: 'btn primary', type: 'button', onclick: async e => {
       e.target.disabled = true; const r = await SB.manage({ action: 'create', count: 1, note: note.value.trim() }); e.target.disabled = false;
