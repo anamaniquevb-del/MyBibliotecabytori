@@ -2111,7 +2111,11 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       try {
         if (!window.indexedDB) throw new Error('sem IndexedDB');
         this.db = await new Promise((res, rej) => {
-          const r = indexedDB.open('biblioteca', 1);
+          // Keep the existing database exclusively for its previously recorded owner.
+          const legacyOwner = localStorage.getItem('biblioteca-sync-uid');
+          const uid = SB.uid;
+          const dbName = uid ? (legacyOwner === uid ? 'biblioteca' : 'biblioteca-user-' + uid) : (legacyOwner ? 'biblioteca-guest' : 'biblioteca');
+          const r = indexedDB.open(dbName, 1);
           r.onupgradeneeded = () => { r.result.createObjectStore('books', { keyPath: 'id' }); r.result.createObjectStore('files'); };
           r.onsuccess = () => res(r.result);
           r.onerror = () => rej(r.error);
@@ -2184,9 +2188,11 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     }
     async function refresh() {
       if (!sess || !sess.refresh) return false;
+      const previous = sess;
       const r = await auth('token?grant_type=refresh_token', { refresh_token: sess.refresh });
+      if (sess !== previous) return false;
       if (r.ok && adopt(r.j)) return true;
-      if (r.status === 400 || r.status === 401) { sess = null; save(); }
+      if (r.status === 400 || r.status === 401) { sess = null; save(); location.replace(location.pathname + location.search); }
       return false;
     }
     async function fetchAuth(path, opt) {
@@ -2224,7 +2230,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       const j = await r.json().catch(() => ({}));
       return r.ok ? j : { err: j.error || ('Erro ' + r.status) };
     }
-    function signOut() { if (sess) { try { fetchAuth('/auth/v1/logout', { method: 'POST' }).catch(() => {}); } catch (e) {} } sess = null; save(); }
+    function signOut() { const old = sess; sess = null; save(); if (old) fetch(URL_ + '/auth/v1/logout?scope=local', {method:'POST', headers:{apikey:KEY, Authorization:'Bearer ' + old.access}}).catch(() => {}); }
     const rest = (path, opt) => fetchAuth('/rest/v1/' + path, opt);
     const json = async r => { if (!r.ok) throw Object.assign(new Error('http ' + r.status), { status: r.status }); return r.json(); };
     return { URL_, UIDK, signIn, signUp, manage, signOut, rest, json, fetchAuth, get on() { return !!sess; }, get uid() { return sess && sess.uid; }, get user() { return sess && (sess.uid === '24b0da95-75ec-463b-961c-0d299e198e3c' ? 'whoistorii' : sess.user); }, get admin() { return !!(sess && sess.admin); } };
@@ -2243,8 +2249,8 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
 
     const eligible = b => !!b && b.size <= LIMIT;
     const sleep = ms => new Promise(r => setTimeout(r, ms));
-    const delList = () => { try { return JSON.parse(localStorage.getItem(DEL_KEY) || '[]'); } catch (e) { return []; } };
-    const setDelList = l => { try { localStorage.setItem(DEL_KEY, JSON.stringify(l)); } catch (e) {} };
+    const delList = () => { try { return JSON.parse(localStorage.getItem(DEL_KEY + ':' + (SB.uid || 'guest')) || '[]'); } catch (e) { return []; } };
+    const setDelList = l => { try { localStorage.setItem(DEL_KEY + ':' + (SB.uid || 'guest'), JSON.stringify(l)); } catch (e) {} };
     const queue = fn => { chain = chain.then(fn).catch(() => {}); return chain; };
 
     function show() {
@@ -2460,17 +2466,11 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       } finally { polling = false; }
     }
     function stop() {
-      clearInterval(pollT); pollT = 0; ready = false; sbMode = false; metaH = null;
+      clearInterval(pollT); clearTimeout(daysPushT); pollT = 0; ready = false; sbMode = false; metaH = null;
       timers.forEach(t => clearTimeout(t)); timers.clear(); setStatus('off');
     }
     async function startSb() {
       if (!SB.on) return false;
-      const last = localStorage.getItem(SB.UIDK);
-      if (last !== SB.uid) {          // conta diferente da última usada neste aparelho: tudo local será enviado
-        for (const b of state.books) { if (b.cloud) { b.cloud = false; try { await Store.putBook(b, true); } catch (e) {} } }
-        setDelList([]);
-        try { localStorage.setItem(SB.UIDK, SB.uid); } catch (e) {}
-      }
       sbAdapters(); sbMode = true; ready = true; setStatus('busy');
       metaH = sn => {
         const d = sn && sn.exists && sn.data(); let ch = false;
@@ -3906,7 +3906,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
           h('div', { class: 'mfoot', style: 'flex-wrap:wrap' },
             h('button', { class: 'btn primary', type: 'button', onclick: async e => { e.target.textContent = 'Aguarde…'; await Sync.poll(); draw(); } }, 'Sincronizar agora'),
             SB.admin ? h('button', { class: 'btn', type: 'button', onclick: invitesDialog }, 'Códigos de convite') : null,
-            h('button', { class: 'btn', type: 'button', onclick: () => { if (!confirm('Sair da conta?\n\nOs livros continuam salvos neste aparelho e na nuvem.')) return; Sync.stop(); SB.signOut(); closeSheet(); toast('Você saiu da conta.'); } }, 'Sair')));
+            h('button', { class: 'btn', type: 'button', onclick: async e => { if (!confirm('Sign out?\n\nYour synced library will remain stored in the cloud. Your personal library will no longer be visible until you sign in again. Unsynced data will remain in your local account storage.')) return; e.target.disabled = true; Sync.stop(); SB.signOut(); location.replace(location.pathname + location.search); } }, 'Sair')));
         return;
       }
       const create = mode === 'new';
@@ -3919,7 +3919,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         go.disabled = true; msg.textContent = '';
         const r = create ? await SB.signUp(u.value, p.value, c.value) : await SB.signIn(u.value, p.value);
         if (!r.ok) { go.disabled = false; if (r.created) { draw('in', r.err); return; } msg.textContent = r.err; return; }
-        closeSheet(); toast('Conta conectada.'); Sync.start();
+        location.replace(location.pathname + location.search);
       };
       go.onclick = run; (c || p).addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
       put(
@@ -5852,6 +5852,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   });
 
   setSize(getSize());
+  window.addEventListener('storage', e => { if (e.key === 'biblioteca-sb') { let uid = null; try { uid = JSON.parse(e.newValue || 'null')?.uid || null; } catch (_) {} if (uid !== (SB.uid || null)) { Sync.stop(); location.replace(location.pathname + location.search); } } });
   (async function init() {
     await Store.init();
     if (Store.mode === 'mem') $('#memBanner').hidden = false;
