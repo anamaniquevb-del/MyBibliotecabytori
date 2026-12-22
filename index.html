@@ -3944,30 +3944,34 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     const STAT = { available: 'Disponível', used: 'Usado', revoked: 'Revogado', expired: 'Expirado', reserved: 'Reservado' };
     const copy = async t => { try { await navigator.clipboard.writeText(t); } catch (e) { const ta = h('textarea', { style: 'position:fixed;opacity:0' }); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e2) {} ta.remove(); } toast('Copiado.'); };
     const act = async (body, ask) => { if (ask && !confirm(ask)) return; const r = await SB.manage(body); if (r.err) { err.textContent = r.err; return; } err.textContent = ''; load(); };
+    let filter = 'all';
+    const filters = h('select', { class: 'fld', 'aria-label': 'Filter invitations', onchange: e => { filter = e.target.value; load(); } }, ...['all','available','used','revoked','expired','reserved'].map(v => h('option', { value: v }, v === 'all' ? 'All' : v[0].toUpperCase()+v.slice(1))));
     const load = async () => {
       const r = await SB.manage({ action: 'list' });
       if (r.err) { err.textContent = r.err; return; }
       if (!r.codes.length) { list.replaceChildren(h('p', { class: 'cdesc' }, 'Nenhum código ainda.')); return; }
-      list.replaceChildren(...r.codes.map(x => h('div', { style: 'border:1px solid var(--line);border-radius:12px;padding:10px 12px' },
+      list.replaceChildren(...r.codes.filter(x => filter === 'all' || x.status === filter).map(x => h('div', { style: 'border:1px solid var(--line);border-radius:12px;padding:10px 12px' },
         h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px' },
           h('b', { style: 'font-family:ui-monospace,Menlo,monospace;letter-spacing:.04em' }, x.code),
           h('span', { class: 'cdesc', style: 'margin:0' }, STAT[x.status] || x.status)),
-        x.used_by_username ? h('div', { class: 'cdesc', style: 'margin:2px 0 0' }, x.used_by_username) : null,
+        x.used_by_username ? h('div', { class: 'cdesc', style: 'margin:2px 0 0' }, 'Used by: ' + x.used_by_username) : null,
+        x.used_at ? h('div', { class: 'cdesc' }, 'Used at: ' + new Date(x.used_at).toLocaleString('en-GB')) : null,
         x.note ? h('div', { class: 'cdesc', style: 'margin:2px 0 0' }, x.note) : null,
         h('div', { style: 'display:flex;gap:6px;margin-top:8px;flex-wrap:wrap' },
-          x.status === 'available' ? h('button', { class: 'btn', type: 'button', onclick: () => copy(x.code) }, 'Copiar') : null,
+          h('button', { class: 'btn', type: 'button', onclick: () => copy(x.code) }, 'Copy ID'),
+          h('button', { class: 'btn', type: 'button', onclick: () => { const n = prompt('Edit invitation note', x.note || ''); if (n !== null) act({ action: 'edit', code: x.code, note: n }); } }, 'Edit'),
           x.status === 'available' ? h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'revoke', code: x.code }, 'Revogar este código?') }, 'Revogar') : null,
-          x.status !== 'used' ? h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'delete', code: x.code }, 'Apagar este código?') }, 'Apagar') : null))));
+          x.status !== 'reserved' ? h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'delete', code: x.code }, 'Delete this invitation? This does not delete the user or their books.') }, 'Apagar') : null))));
     };
     const gen = h('button', { class: 'btn primary', type: 'button', onclick: async e => {
       e.target.disabled = true; const r = await SB.manage({ action: 'create', count: 1, note: note.value.trim() }); e.target.disabled = false;
       if (r.err) { err.textContent = r.err; return; }
-      err.textContent = ''; note.value = ''; if (r.codes && r.codes[0]) copy(r.codes[0]); load();
+      err.textContent = ''; note.value = ''; if (r.codes && r.codes[0]) { copy(r.codes[0]); prompt('Save your invitation code now:', r.codes[0]); } load();
     } }, 'Gerar código');
     $('#sheetHost').replaceChildren(h('div', { class: 'sheet-bg', onclick: closeSheet }),
       h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Códigos de convite' }, h('h2', {}, 'Códigos de convite'),
-        h('p', { class: 'cdesc' }, 'Cada código vale para um único cadastro.'),
-        note, h('div', { class: 'mfoot', style: 'margin-top:8px' }, gen), err, list,
+        h('p', { class: 'cdesc' }, 'Each invitation is single-use. The original code is copied when created; only its ID is shown afterwards.'),
+        note, h('div', { class: 'mfoot', style: 'margin-top:8px' }, gen), err, filters, list,
         h('div', { class: 'mfoot', style: 'margin-top:0' }, h('button', { class: 'btn', type: 'button', onclick: accountDialog }, 'Voltar'), h('button', { class: 'btn', type: 'button', onclick: closeSheet }, 'Fechar'))));
     load();
   }
