@@ -1,4 +1,13 @@
-<!doctype html><html lang="en"><head><meta charset=utf8><link rel="icon" type="image/png" href="/favicon-96x96.png?v=4" sizes="96x96" /><link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4" /><link rel="shortcut icon" href="/favicon.ico?v=4" /><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=4" /><meta name="apple-mobile-web-app-title" content="MyBiblioteca" /><link rel="manifest" href="/site.webmanifest?v=4" /><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><title>My Biblioteca</title>
+<!doctype html><html lang="en"><head><meta charset=utf8><link rel="icon" type="image/png" href="/favicon-96x96.png?v=4" sizes="96x96" /><link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4" /><link rel="shortcut icon" href="/favicon.ico?v=4" /><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=4" /><meta name="apple-mobile-web-app-title" content="MyBiblioteca" /><link rel="manifest" href="/site.webmanifest?v=4" /><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}
+/* Keep mobile library controls on one line; fit the count to available space. */
+@media (max-width: 599px) {
+  body.vbar.nar #row2 { flex-wrap: nowrap; gap: 8px; }
+  body.vbar.nar #row2 h2 { order: 0; flex: 0 1 auto; min-width: 0; font-size: var(--mobile-count-size, 1.2rem); white-space: nowrap; }
+  body.vbar.nar #row2 .row2r { display: flex; flex: 1 0 auto; flex-wrap: nowrap; min-width: 0; gap: 8px; justify-content: flex-end; }
+  body.vbar.nar #row2 .row2r .sel { flex: 1 1 0; width: 48px; min-width: 48px; max-width: 220px; padding-left: 8px; padding-right: 22px; background-position: right 5px center; }
+  body.vbar.nar #row2 .vseg { flex: none; }
+}
+</style><title>My Biblioteca</title>
 
 
 <meta name="apple-mobile-web-app-title" content="My Biblioteca">
@@ -3517,6 +3526,23 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     }
     if (fa && fa !== document.activeElement && fa.isConnected && /^(INPUT|TEXTAREA|SELECT)$/.test(fa.tagName)) { try { fa.focus({ preventScroll: true }); if (fs != null) fa.setSelectionRange(fs, fe); } catch (e) { } }
   }
+  let countFitFrame = 0;
+  function fitMobileCount() {
+    cancelAnimationFrame(countFitFrame);
+    countFitFrame = requestAnimationFrame(() => {
+      const el = $('#row2t'); if (!el) return;
+      el.style.removeProperty('--mobile-count-size');
+      if (!document.body.classList.contains('nar') || !el.clientWidth) return;
+      const base = parseFloat(getComputedStyle(el).fontSize);
+      let size = base;
+      while (el.scrollWidth > el.clientWidth + 1 && size > 6) {
+        size = Math.max(6, size - 0.25);
+        el.style.setProperty('--mobile-count-size', size + 'px');
+      }
+    });
+  }
+  addEventListener('resize', fitMobileCount);
+  if (document.fonts) document.fonts.ready.then(fitMobileCount);
   function fltPos() {
     const t = document.querySelector(document.body.classList.contains('fsb') ? '#lib > .wrap > .top' : '#lib > .wrap > .topbtns'); if (!t) return;
     document.documentElement.style.setProperty('--fltTop', Math.max(0, Math.round(t.getBoundingClientRect().bottom)) + 'px');
@@ -3535,6 +3561,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     document.body.classList.toggle('fsb', lay);
     document.body.classList.toggle('fcol', lay && !showSide);
     fltLayout(lay);
+    fitMobileCount();
     fltPos();
     { const tg = $('#fltTog'); tg.hidden = !lay; tg.classList.toggle('tg-on', showSide); tg.setAttribute('aria-label', showSide ? 'Recolher filtros' : 'Mostrar filtros'); tg.setAttribute('aria-expanded', String(showSide)); }
     side.hidden = !showSide; if (showSide) buildFlt(side, false); else side.replaceChildren();
