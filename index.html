@@ -1755,7 +1755,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     'Informações do livro': 'Book info', 'Avisos de arquivo': 'Archive warnings', 'Livros': 'Books', 'Nova lista': 'New list', 'Nome da nova lista': 'New list name',
     'Criar e adicionar': 'Create and add', 'Adicionar à lista': 'Add to list', 'Adicionar fandom': 'Add fandom', 'Fandom (separe por vírgula)': 'Fandom (separate with commas)',
     '% lido': '% read', 'Verde-água': 'Teal', 'Petróleo': 'Petrol', 'Índigo': 'Indigo', 'Vinho': 'Wine', 'Marrom': 'Brown', 'Caramelo escuro': 'Dark caramel', 'Oliva': 'Olive', 'Verde': 'Green', 'Roxo': 'Purple', 'Ameixa': 'Plum',
-    'Só neste aparelho (acima de 20 MB)': 'Only on this device (over 20 MB)', 'Ver a série': 'See the series',
+    'Só neste aparelho (acima de 50 MB)': 'Only on this device (over 50 MB)', 'Ver a série': 'See the series',
     /* classificação, idiomas, avisos (valores guardados em português) */
     'Público Geral': 'General Audiences', 'Adolescentes e Adultos': 'Teen And Up Audiences', 'Maduro': 'Mature', 'Explícito': 'Explicit',
     'Inglês': 'English', 'Português': 'Portuguese', 'Espanhol': 'Spanish', 'Francês': 'French', 'Italiano': 'Italian', 'Alemão': 'German', 'Japonês': 'Japanese', 'Coreano': 'Korean', 'Chinês': 'Chinese', 'Russo': 'Russian', 'Árabe': 'Arabic', 'Latim': 'Latin', 'Outro': 'Other',
@@ -2186,7 +2186,8 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       let j = null; try { j = await r.json(); } catch (e) {}
       return { ok: r.ok, status: r.status, j: j || {} };
     }
-    async function refresh() {
+    let refreshing = null;
+    async function refreshOnce() {
       if (!sess || !sess.refresh) return false;
       const previous = sess;
       const r = await auth('token?grant_type=refresh_token', { refresh_token: sess.refresh });
@@ -2195,11 +2196,16 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       if (r.status === 400 || r.status === 401) { sess = null; save(); location.replace(location.pathname + location.search); }
       return false;
     }
+    function refresh() {
+      if (!refreshing) refreshing = refreshOnce().finally(() => { refreshing = null; });
+      return refreshing;
+    }
     async function fetchAuth(path, opt) {
+      const owner = sess && sess.uid;
       if (!sess) throw Object.assign(new Error('no session'), { code: 'nosession' });
       if (Date.now() > sess.exp) await refresh();
       if (!sess) throw Object.assign(new Error('no session'), { code: 'nosession' });
-      const go = () => fetch(URL_ + path, Object.assign({}, opt, { headers: Object.assign({ apikey: KEY, Authorization: 'Bearer ' + sess.access }, opt && opt.headers) }));
+      const go = () => { if (!sess || sess.uid !== owner) throw Object.assign(new Error('session changed'), {code:'nosession'}); return fetch(URL_ + path, Object.assign({}, opt, { headers: Object.assign({ apikey: KEY, Authorization: 'Bearer ' + sess.access }, opt && opt.headers) })); };
       let r = await go();
       if (r.status === 401 && await refresh()) r = await go();
       return r;
@@ -2238,7 +2244,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
 
   /* ---------- sincronização pela conta (db + assets da página) ---------- */
   const Sync = (() => {
-    const LIMIT = 20 * 1024 * 1024;           // arquivos de até 20 MB vão para a nuvem
+    const LIMIT = 50 * 1024 * 1024;           // arquivos de até 50 MB vão para a nuvem
     const MIME = { pdf: 'application/pdf', epub: 'application/epub+zip', txt: 'text/plain', html: 'text/html' };
     const DEL_KEY = 'biblioteca-del';
     let meta = null, daysPushT = 0;
@@ -3066,7 +3072,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       serAll(b).length ? h('div', { class: 'det-sr' }, 'Série: ', serAll(b).map((x, i) => [i ? ', ' : null, h('span', { 'data-k': 'sr', role: 'button', title: 'Ver a série', class: state.fsr === x.n ? 'on' : '', onclick: e => { if (state.selMode) return; e.stopPropagation(); e.preventDefault(); state.fsr = state.fsr === x.n ? '' : x.n; renderLibrary(); } }, serTxt(x))])) : null,
       pct > 0 ? h('div', { class: 'det-ac' }, h('span', { class: 'prog' }, h('i', { style: 'width:' + pct + '%' })), h('span', { class: 'meta' }, progText(b))) : null,
       ft.length ? h('div', { class: 'det-ft' }, ft) : null,
-      Sync.active && b.size > Sync.LIMIT ? h('span', { class: 'meta' }, 'Só neste aparelho (acima de 20 MB)') : null];
+      Sync.active && b.size > Sync.LIMIT ? h('span', { class: 'meta' }, 'Só neste aparelho (acima de 50 MB)') : null];
     const open = h('button', { class: 'open', type: 'button', 'aria-label': 'Abrir ' + b.title, onclick: () => { if (state.selMode) toggleSel(b); else openDetail(b); } }, inner);
     attachLongPress(open, () => { if (!state.selMode) infoBook(b); });
     return h('article', { class: 'card det' + (state.sel.has(b.id) ? ' sel' : ''), 'data-id': b.id }, open, makeDots(b), makeFlag(b));
@@ -3196,7 +3202,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     if (state.prefs.view === 'detail') return buildDetailCard(b);
     const open = h('button', { class: 'open', type: 'button', 'aria-label': 'Abrir ' + b.title, onclick: () => { if (state.selMode) toggleSel(b); else openBookUi(b); } },
       coverEl(b), h('span', { class: 'ctext' }, h('span', { class: 'ttl' }, b.title), cardParts(b),
-        Sync.active && b.size > Sync.LIMIT ? h('span', { class: 'meta' }, 'Só neste aparelho (acima de 20 MB)') : null));
+        Sync.active && b.size > Sync.LIMIT ? h('span', { class: 'meta' }, 'Só neste aparelho (acima de 50 MB)') : null));
     attachLongPress(open, () => { if (!state.selMode) infoBook(b); });
     return h('article', { class: 'card' + (state.sel.has(b.id) ? ' sel' : ''), 'data-id': b.id }, open);
   }
@@ -5524,6 +5530,24 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       }
       if (dead()) return;
       const body = doc.body || doc.querySelector('body') || doc.documentElement;
+      // Only passive reading markup may enter the live application document.
+      const safeTags = new Set('a abbr b bdi bdo blockquote br caption cite code dd del div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p pre q rp rt ruby s samp small span strong sub sup table tbody td tfoot th thead tr u ul var wbr'.split(' '));
+      const safeAttrs = new Set('id title alt lang dir colspan rowspan scope start reversed value data-an'.split(' '));
+      for (const el of Array.from(body.querySelectorAll('*')).reverse()) {
+        const tag = el.localName.toLowerCase();
+        if (el.namespaceURI !== 'http://www.w3.org/1999/xhtml' || !safeTags.has(tag)) {
+          if (/^(script|style|iframe|object|embed|template|svg|math|form|input|button|select|textarea|link|meta|base)$/i.test(tag) || el.namespaceURI !== 'http://www.w3.org/1999/xhtml') el.remove();
+          else el.replaceWith(...Array.from(el.childNodes));
+          continue;
+        }
+        for (const a of Array.from(el.attributes)) {
+          const name = a.name.toLowerCase();
+          const value = a.value.trim();
+          const image = tag === 'img' && name === 'src' && (/^data:image\/(?:png|jpeg|gif|webp|bmp);base64,/i.test(value) || blobUrls.includes(value));
+          const anchor = tag === 'a' && name === 'href' && value.startsWith('#');
+          if (!safeAttrs.has(name) && !image && !anchor) el.removeAttribute(a.name);
+        }
+      }
       prose.replaceChildren.apply(prose, Array.prototype.slice.call(body.childNodes).map(x => document.importNode(x, true)));
       markEmpty(prose);
       prose.querySelectorAll('[data-an]').forEach(el => {
