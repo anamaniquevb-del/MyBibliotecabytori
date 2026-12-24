@@ -1755,7 +1755,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     'Informações do livro': 'Book info', 'Avisos de arquivo': 'Archive warnings', 'Livros': 'Books', 'Nova lista': 'New list', 'Nome da nova lista': 'New list name',
     'Criar e adicionar': 'Create and add', 'Adicionar à lista': 'Add to list', 'Adicionar fandom': 'Add fandom', 'Fandom (separe por vírgula)': 'Fandom (separate with commas)',
     '% lido': '% read', 'Verde-água': 'Teal', 'Petróleo': 'Petrol', 'Índigo': 'Indigo', 'Vinho': 'Wine', 'Marrom': 'Brown', 'Caramelo escuro': 'Dark caramel', 'Oliva': 'Olive', 'Verde': 'Green', 'Roxo': 'Purple', 'Ameixa': 'Plum',
-    'Só neste aparelho (acima de 50 MB)': 'Only on this device (over 50 MB)', 'Ver a série': 'See the series',
+    'Só neste aparelho (acima de 20 MB)': 'Only on this device (over 20 MB)', 'Ver a série': 'See the series',
     /* classificação, idiomas, avisos (valores guardados em português) */
     'Público Geral': 'General Audiences', 'Adolescentes e Adultos': 'Teen And Up Audiences', 'Maduro': 'Mature', 'Explícito': 'Explicit',
     'Inglês': 'English', 'Português': 'Portuguese', 'Espanhol': 'Spanish', 'Francês': 'French', 'Italiano': 'Italian', 'Alemão': 'German', 'Japonês': 'Japanese', 'Coreano': 'Korean', 'Chinês': 'Chinese', 'Russo': 'Russian', 'Árabe': 'Arabic', 'Latim': 'Latin', 'Outro': 'Other',
@@ -2186,8 +2186,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       let j = null; try { j = await r.json(); } catch (e) {}
       return { ok: r.ok, status: r.status, j: j || {} };
     }
-    let refreshing = null;
-    async function refreshOnce() {
+    async function refresh() {
       if (!sess || !sess.refresh) return false;
       const previous = sess;
       const r = await auth('token?grant_type=refresh_token', { refresh_token: sess.refresh });
@@ -2196,16 +2195,11 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       if (r.status === 400 || r.status === 401) { sess = null; save(); location.replace(location.pathname + location.search); }
       return false;
     }
-    function refresh() {
-      if (!refreshing) refreshing = refreshOnce().finally(() => { refreshing = null; });
-      return refreshing;
-    }
     async function fetchAuth(path, opt) {
-      const owner = sess && sess.uid;
       if (!sess) throw Object.assign(new Error('no session'), { code: 'nosession' });
       if (Date.now() > sess.exp) await refresh();
       if (!sess) throw Object.assign(new Error('no session'), { code: 'nosession' });
-      const go = () => { if (!sess || sess.uid !== owner) throw Object.assign(new Error('session changed'), {code:'nosession'}); return fetch(URL_ + path, Object.assign({}, opt, { headers: Object.assign({ apikey: KEY, Authorization: 'Bearer ' + sess.access }, opt && opt.headers) })); };
+      const go = () => fetch(URL_ + path, Object.assign({}, opt, { headers: Object.assign({ apikey: KEY, Authorization: 'Bearer ' + sess.access }, opt && opt.headers) }));
       let r = await go();
       if (r.status === 401 && await refresh()) r = await go();
       return r;
@@ -2231,8 +2225,8 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       if (!String(code || '').trim()) return Promise.resolve({ err: 'Digite o código de convite.' });
       return callFn('signup', { username: u, password: p, code: String(code).trim() });
     }
-    async function manage(body) {
-      let r; try { r = await fetchAuth('/functions/v1/manage-invites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch (e) { return { err: FN_ERR }; }
+    async function manage(body, endpoint = 'manage-invites') {
+      let r; try { r = await fetchAuth('/functions/v1/' + endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch (e) { return { err: FN_ERR }; }
       const j = await r.json().catch(() => ({}));
       return r.ok ? j : { err: j.error || ('Erro ' + r.status) };
     }
@@ -2244,7 +2238,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
 
   /* ---------- sincronização pela conta (db + assets da página) ---------- */
   const Sync = (() => {
-    const LIMIT = 50 * 1024 * 1024;           // arquivos de até 50 MB vão para a nuvem
+    const LIMIT = 20 * 1024 * 1024;           // arquivos de até 20 MB vão para a nuvem
     const MIME = { pdf: 'application/pdf', epub: 'application/epub+zip', txt: 'text/plain', html: 'text/html' };
     const DEL_KEY = 'biblioteca-del';
     let meta = null, daysPushT = 0;
@@ -3072,7 +3066,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       serAll(b).length ? h('div', { class: 'det-sr' }, 'Série: ', serAll(b).map((x, i) => [i ? ', ' : null, h('span', { 'data-k': 'sr', role: 'button', title: 'Ver a série', class: state.fsr === x.n ? 'on' : '', onclick: e => { if (state.selMode) return; e.stopPropagation(); e.preventDefault(); state.fsr = state.fsr === x.n ? '' : x.n; renderLibrary(); } }, serTxt(x))])) : null,
       pct > 0 ? h('div', { class: 'det-ac' }, h('span', { class: 'prog' }, h('i', { style: 'width:' + pct + '%' })), h('span', { class: 'meta' }, progText(b))) : null,
       ft.length ? h('div', { class: 'det-ft' }, ft) : null,
-      Sync.active && b.size > Sync.LIMIT ? h('span', { class: 'meta' }, 'Só neste aparelho (acima de 50 MB)') : null];
+      Sync.active && b.size > Sync.LIMIT ? h('span', { class: 'meta' }, 'Só neste aparelho (acima de 20 MB)') : null];
     const open = h('button', { class: 'open', type: 'button', 'aria-label': 'Abrir ' + b.title, onclick: () => { if (state.selMode) toggleSel(b); else openDetail(b); } }, inner);
     attachLongPress(open, () => { if (!state.selMode) infoBook(b); });
     return h('article', { class: 'card det' + (state.sel.has(b.id) ? ' sel' : ''), 'data-id': b.id }, open, makeDots(b), makeFlag(b));
@@ -3202,7 +3196,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     if (state.prefs.view === 'detail') return buildDetailCard(b);
     const open = h('button', { class: 'open', type: 'button', 'aria-label': 'Abrir ' + b.title, onclick: () => { if (state.selMode) toggleSel(b); else openBookUi(b); } },
       coverEl(b), h('span', { class: 'ctext' }, h('span', { class: 'ttl' }, b.title), cardParts(b),
-        Sync.active && b.size > Sync.LIMIT ? h('span', { class: 'meta' }, 'Só neste aparelho (acima de 50 MB)') : null));
+        Sync.active && b.size > Sync.LIMIT ? h('span', { class: 'meta' }, 'Só neste aparelho (acima de 20 MB)') : null));
     attachLongPress(open, () => { if (!state.selMode) infoBook(b); });
     return h('article', { class: 'card' + (state.sel.has(b.id) ? ' sel' : ''), 'data-id': b.id }, open);
   }
@@ -3912,6 +3906,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
           h('div', { class: 'mfoot', style: 'flex-wrap:wrap' },
             h('button', { class: 'btn primary', type: 'button', onclick: async e => { e.target.textContent = 'Aguarde…'; await Sync.poll(); draw(); } }, 'Sincronizar agora'),
             SB.admin ? h('button', { class: 'btn', type: 'button', onclick: invitesDialog }, 'Códigos de convite') : null,
+            SB.admin ? h('button', { class: 'btn', type: 'button', onclick: usersDialog }, 'Manage users') : null,
             h('button', { class: 'btn', type: 'button', onclick: async e => { if (!confirm('Sign out?\n\nYour synced library will remain stored in the cloud. Your personal library will no longer be visible until you sign in again. Unsynced data will remain in your local account storage.')) return; e.target.disabled = true; Sync.stop(); SB.signOut(); location.replace(location.pathname + location.search); } }, 'Sair')));
         return;
       }
@@ -3948,7 +3943,17 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     const note = h('input', { class: 'fld', type: 'text', placeholder: 'Observação (opcional)', 'aria-label': 'Observação (opcional)', maxlength: 80 });
     const err = h('p', { class: 'cdesc', style: 'color:#b3261e;min-height:1.2em;margin:6px 0 0' }, '');
     const STAT = { available: 'Disponível', used: 'Usado', revoked: 'Revogado', expired: 'Expirado', reserved: 'Reservado' };
-    const copy = async t => { try { await navigator.clipboard.writeText(t); } catch (e) { const ta = h('textarea', { style: 'position:fixed;opacity:0' }); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e2) {} ta.remove(); } toast('Copiado.'); };
+    const copy = copyAdminText;
+    const recover = async (x, button, field) => {
+      button.disabled = true;
+      try {
+        const r = await SB.manage({action:'copy', code:x.code});
+        if (!list.isConnected || !SB.admin) return;
+        if (r.err || typeof r.code !== 'string') { err.textContent = r.err || 'Unable to retrieve invitation.'; field.value = ''; field.hidden = true; return; }
+        err.textContent = ''; field.value = r.code; field.hidden = false;
+        await copy(r.code, field);
+      } finally { button.disabled = false; }
+    };
     const act = async (body, ask) => { if (ask && !confirm(ask)) return; const r = await SB.manage(body); if (r.err) { err.textContent = r.err; return; } err.textContent = ''; load(); };
     let filter = 'all';
     const filters = h('select', { class: 'fld', 'aria-label': 'Filter invitations', onchange: e => { filter = e.target.value; load(); } }, ...['all','available','used','revoked','expired','reserved'].map(v => h('option', { value: v }, v === 'all' ? 'All' : v[0].toUpperCase()+v.slice(1))));
@@ -3956,18 +3961,20 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       const r = await SB.manage({ action: 'list' });
       if (r.err) { err.textContent = r.err; return; }
       if (!r.codes.length) { list.replaceChildren(h('p', { class: 'cdesc' }, 'Nenhum código ainda.')); return; }
-      list.replaceChildren(...r.codes.filter(x => filter === 'all' || x.status === filter).map(x => h('div', { style: 'border:1px solid var(--line);border-radius:12px;padding:10px 12px' },
+      list.replaceChildren(...r.codes.filter(x => filter === 'all' || x.status === filter).map(x => { const field = h('input', {class:'fld', readonly:true, hidden:true, 'aria-label':'Invitation code', style:'margin-top:8px;width:100%'}); return h('div', { style: 'border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0' },
         h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px' },
-          h('b', { style: 'font-family:ui-monospace,Menlo,monospace;letter-spacing:.04em' }, x.code),
+          h('b', { style: 'font-family:ui-monospace,Menlo,monospace;letter-spacing:.04em;overflow-wrap:anywhere;min-width:0' }, x.code),
           h('span', { class: 'cdesc', style: 'margin:0' }, STAT[x.status] || x.status)),
         x.used_by_username ? h('div', { class: 'cdesc', style: 'margin:2px 0 0' }, 'Used by: ' + x.used_by_username) : null,
         x.used_at ? h('div', { class: 'cdesc' }, 'Used at: ' + new Date(x.used_at).toLocaleString('en-GB')) : null,
         x.note ? h('div', { class: 'cdesc', style: 'margin:2px 0 0' }, x.note) : null,
+        field,
         h('div', { style: 'display:flex;gap:6px;margin-top:8px;flex-wrap:wrap' },
+          x.status === 'available' && x.can_copy === true ? h('button', {class:'btn',type:'button',onclick:e=>recover(x,e.currentTarget,field)}, 'Copy code') : null,
           h('button', { class: 'btn', type: 'button', onclick: () => copy(x.code) }, 'Copy ID'),
           h('button', { class: 'btn', type: 'button', onclick: () => { const n = prompt('Edit invitation note', x.note || ''); if (n !== null) act({ action: 'edit', code: x.code, note: n }); } }, 'Edit'),
           x.status === 'available' ? h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'revoke', code: x.code }, 'Revogar este código?') }, 'Revogar') : null,
-          h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'delete', code: x.code }, 'Delete this invitation? This does not delete the user or their books.') }, 'Apagar')))));
+          h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'delete', code: x.code }, 'Delete this invitation? This does not delete the user or their books.') }, 'Apagar'))); }));
     };
     const gen = h('button', { class: 'btn primary', type: 'button', onclick: async e => {
       e.target.disabled = true; const r = await SB.manage({ action: 'create', count: 1, note: note.value.trim() }); e.target.disabled = false;
@@ -3976,9 +3983,87 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     } }, 'Gerar código');
     $('#sheetHost').replaceChildren(h('div', { class: 'sheet-bg', onclick: closeSheet }),
       h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Códigos de convite' }, h('h2', {}, 'Códigos de convite'),
-        h('p', { class: 'cdesc' }, 'Each invitation is single-use. The original code is copied when created; only its ID is shown afterwards.'),
+        h('p', { class: 'cdesc' }, 'Each invitation is single-use. Use Copy code to retrieve an available invitation. Copy ID copies its identifier only.'),
         note, h('div', { class: 'mfoot', style: 'margin-top:8px' }, gen), err, filters, list,
         h('div', { class: 'mfoot', style: 'margin-top:0' }, h('button', { class: 'btn', type: 'button', onclick: accountDialog }, 'Voltar'), h('button', { class: 'btn', type: 'button', onclick: closeSheet }, 'Fechar'))));
+    load();
+  }
+
+  async function copyAdminText(value, field) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(value); ok = true; } catch (_) {}
+    if (!ok) {
+      const ta = field || h('textarea', {style:'position:fixed;left:0;top:0;opacity:0'});
+      if (!field) { ta.value = value; document.body.append(ta); }
+      ta.focus(); ta.select(); try { ok = document.execCommand('copy'); } catch (_) {}
+      if (!field) ta.remove();
+    }
+    toast(ok ? 'Copied.' : 'Unable to copy automatically. Select and copy the text manually.');
+    if (!ok && !field) prompt('Copy this text:', value);
+  }
+  function usersDialog() {
+    if (!SB.admin) return;
+    const owner = SB.uid;
+    let users = [], busy = false;
+    const list = h('div', {style:'max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:12px 0'});
+    const msg = h('p', {class:'cdesc',role:'status'});
+    const search = h('input', {class:'fld',type:'search',placeholder:'Search users...', 'aria-label':'Search users'});
+    const current = () => list.isConnected && SB.admin && SB.uid === owner;
+    const btn = (label, fn) => h('button',{class:'btn',type:'button',onclick:fn},label);
+    const date = v => v ? new Date(v).toLocaleString('en-GB') : '—';
+    const size = n => Number.isFinite(n) && n >= 0 ? (n/1048576).toFixed(2)+' MiB' : 'Unavailable';
+    const render = () => {
+      const q = search.value.trim().toLowerCase();
+      const shown = users.filter(u => String(u.username).toLowerCase().includes(q) || String(u.id).toLowerCase().includes(q));
+      list.replaceChildren(...shown.map(u => h('div',{style:'border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0'},
+        h('div',{style:'display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap'},h('b',{style:'overflow-wrap:anywhere'},u.username + (u.is_admin?' · Admin':'')),h('span',{class:'cdesc'},String(u.status).replace(/^./,c=>c.toUpperCase()))),
+        h('div',{class:'cdesc'},'Joined: '+date(u.created_at)),
+        h('div',{class:'cdesc'},'Last sign-in: '+date(u.last_sign_in_at)),
+        h('div',{style:'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0'},h('div',{},h('div',{class:'cdesc'},'Books'),h('b',{},u.books_count)),h('div',{},h('div',{class:'cdesc'},'Cloud storage'),h('b',{},size(u.storage_bytes)))),
+        h('div',{class:'cdesc'},'Files: '+(u.total_files ?? 'Unavailable')),
+        h('div',{class:'cdesc',style:'overflow-wrap:anywhere'},'User ID: '+u.id),
+        h('div',{style:'display:flex;gap:6px;flex-wrap:wrap;margin-top:8px'},btn('Copy ID',()=>copyAdminText(u.id)),
+          !u.is_admin && u.status==='active' ? btn('Suspend',()=>change(u,'suspend')) : null,
+          !u.is_admin && u.status==='suspended' ? btn('Reactivate',()=>change(u,'reactivate')) : null,
+          !u.is_admin ? btn(u.status==='deleting'?'Retry delete':'Delete',()=>change(u,'delete')) : null))));
+      if (!shown.length) list.append(h('p',{class:'cdesc'},'No users found.'));
+      list.querySelectorAll('button').forEach(b=>b.disabled=busy);
+    };
+    const load = async () => {
+      if (busy || !current()) return;
+      busy=true; refresh.disabled=true; msg.textContent='Loading users…'; render();
+      try {
+        const all=[]; let page=1;
+        while (true) {
+          const r=await SB.manage({action:'list',page},'manage-users');
+          if (!current()) return;
+          if (r.err || !Array.isArray(r.users)) throw Error(r.err || 'Unable to load users.');
+          all.push(...r.users); if (!r.has_more) break; page++;
+        }
+        users=all; msg.textContent='';
+      } catch(e) { msg.textContent=e.message || 'Unable to load users.'; }
+      finally { busy=false; refresh.disabled=false; if(current()) render(); }
+    };
+    const change = async (u,action) => {
+      if (busy || !current() || u.is_admin || u.id===owner) return;
+      const body={action,user_id:u.id};
+      if(action==='delete') {
+        const typed=prompt('Permanently delete '+u.username+' and their cloud library? This cannot be undone. Local copies and backups may remain. Type the username to confirm.');
+        if(typed===null) return;
+        if(typed!==u.username) {msg.textContent='Username confirmation does not match.';return;}
+        body.confirm_username=typed;
+      } else if(!confirm((action==='suspend'?'Suspend ':'Reactivate ')+u.username+'?')) return;
+      busy=true; refresh.disabled=true; render(); msg.textContent='Please wait…';
+      let error='';
+      try {const r=await SB.manage(body,'manage-users'); error=r.err || '';}
+      catch(_) {error='Unable to update account.';}
+      finally {busy=false;refresh.disabled=false;}
+      if(!current()) return;
+      await load(); if(current() && error) msg.textContent=error;
+    };
+    const refresh=btn('Refresh',load);
+    search.addEventListener('input',render);
+    $('#sheetHost').replaceChildren(h('div',{class:'sheet-bg',onclick:closeSheet}),h('div',{class:'dlg',role:'dialog','aria-label':'Manage users'},h('h2',{},'Manage users'),search,h('div',{class:'mfoot'},refresh),msg,list,h('div',{class:'mfoot'},btn('Back',accountDialog),btn('Close',closeSheet))));
     load();
   }
 
@@ -5530,24 +5615,6 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       }
       if (dead()) return;
       const body = doc.body || doc.querySelector('body') || doc.documentElement;
-      // Only passive reading markup may enter the live application document.
-      const safeTags = new Set('a abbr b bdi bdo blockquote br caption cite code dd del div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p pre q rp rt ruby s samp small span strong sub sup table tbody td tfoot th thead tr u ul var wbr'.split(' '));
-      const safeAttrs = new Set('id title alt lang dir colspan rowspan scope start reversed value data-an'.split(' '));
-      for (const el of Array.from(body.querySelectorAll('*')).reverse()) {
-        const tag = el.localName.toLowerCase();
-        if (el.namespaceURI !== 'http://www.w3.org/1999/xhtml' || !safeTags.has(tag)) {
-          if (/^(script|style|iframe|object|embed|template|svg|math|form|input|button|select|textarea|link|meta|base)$/i.test(tag) || el.namespaceURI !== 'http://www.w3.org/1999/xhtml') el.remove();
-          else el.replaceWith(...Array.from(el.childNodes));
-          continue;
-        }
-        for (const a of Array.from(el.attributes)) {
-          const name = a.name.toLowerCase();
-          const value = a.value.trim();
-          const image = tag === 'img' && name === 'src' && (/^data:image\/(?:png|jpeg|gif|webp|bmp);base64,/i.test(value) || blobUrls.includes(value));
-          const anchor = tag === 'a' && name === 'href' && value.startsWith('#');
-          if (!safeAttrs.has(name) && !image && !anchor) el.removeAttribute(a.name);
-        }
-      }
       prose.replaceChildren.apply(prose, Array.prototype.slice.call(body.childNodes).map(x => document.importNode(x, true)));
       markEmpty(prose);
       prose.querySelectorAll('[data-an]').forEach(el => {
