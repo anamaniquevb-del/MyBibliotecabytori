@@ -1755,7 +1755,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     'Informações do livro': 'Book info', 'Avisos de arquivo': 'Archive warnings', 'Livros': 'Books', 'Nova lista': 'New list', 'Nome da nova lista': 'New list name',
     'Criar e adicionar': 'Create and add', 'Adicionar à lista': 'Add to list', 'Adicionar fandom': 'Add fandom', 'Fandom (separe por vírgula)': 'Fandom (separate with commas)',
     '% lido': '% read', 'Verde-água': 'Teal', 'Petróleo': 'Petrol', 'Índigo': 'Indigo', 'Vinho': 'Wine', 'Marrom': 'Brown', 'Caramelo escuro': 'Dark caramel', 'Oliva': 'Olive', 'Verde': 'Green', 'Roxo': 'Purple', 'Ameixa': 'Plum',
-    'Só neste aparelho (acima de 20 MB)': 'Only on this device (over 20 MB)', 'Ver a série': 'See the series',
+    'Só neste aparelho (acima de 50 MB)': 'Only on this device (over 50 MB)', 'Ver a série': 'See the series',
     /* classificação, idiomas, avisos (valores guardados em português) */
     'Público Geral': 'General Audiences', 'Adolescentes e Adultos': 'Teen And Up Audiences', 'Maduro': 'Mature', 'Explícito': 'Explicit',
     'Inglês': 'English', 'Português': 'Portuguese', 'Espanhol': 'Spanish', 'Francês': 'French', 'Italiano': 'Italian', 'Alemão': 'German', 'Japonês': 'Japanese', 'Coreano': 'Korean', 'Chinês': 'Chinese', 'Russo': 'Russian', 'Árabe': 'Arabic', 'Latim': 'Latin', 'Outro': 'Other',
@@ -2238,7 +2238,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
 
   /* ---------- sincronização pela conta (db + assets da página) ---------- */
   const Sync = (() => {
-    const LIMIT = 20 * 1024 * 1024;           // arquivos de até 20 MB vão para a nuvem
+    const LIMIT = 50 * 1024 * 1024;           // arquivos de até 50 MB vão para a nuvem
     const MIME = { pdf: 'application/pdf', epub: 'application/epub+zip', txt: 'text/plain', html: 'text/html' };
     const DEL_KEY = 'biblioteca-del';
     let meta = null, daysPushT = 0;
@@ -3066,7 +3066,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       serAll(b).length ? h('div', { class: 'det-sr' }, 'Série: ', serAll(b).map((x, i) => [i ? ', ' : null, h('span', { 'data-k': 'sr', role: 'button', title: 'Ver a série', class: state.fsr === x.n ? 'on' : '', onclick: e => { if (state.selMode) return; e.stopPropagation(); e.preventDefault(); state.fsr = state.fsr === x.n ? '' : x.n; renderLibrary(); } }, serTxt(x))])) : null,
       pct > 0 ? h('div', { class: 'det-ac' }, h('span', { class: 'prog' }, h('i', { style: 'width:' + pct + '%' })), h('span', { class: 'meta' }, progText(b))) : null,
       ft.length ? h('div', { class: 'det-ft' }, ft) : null,
-      Sync.active && b.size > Sync.LIMIT ? h('span', { class: 'meta' }, 'Só neste aparelho (acima de 20 MB)') : null];
+      Sync.active && b.size > Sync.LIMIT ? h('span', { class: 'meta' }, 'Só neste aparelho (acima de 50 MB)') : null];
     const open = h('button', { class: 'open', type: 'button', 'aria-label': 'Abrir ' + b.title, onclick: () => { if (state.selMode) toggleSel(b); else openDetail(b); } }, inner);
     attachLongPress(open, () => { if (!state.selMode) infoBook(b); });
     return h('article', { class: 'card det' + (state.sel.has(b.id) ? ' sel' : ''), 'data-id': b.id }, open, makeDots(b), makeFlag(b));
@@ -3196,7 +3196,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     if (state.prefs.view === 'detail') return buildDetailCard(b);
     const open = h('button', { class: 'open', type: 'button', 'aria-label': 'Abrir ' + b.title, onclick: () => { if (state.selMode) toggleSel(b); else openBookUi(b); } },
       coverEl(b), h('span', { class: 'ctext' }, h('span', { class: 'ttl' }, b.title), cardParts(b),
-        Sync.active && b.size > Sync.LIMIT ? h('span', { class: 'meta' }, 'Só neste aparelho (acima de 20 MB)') : null));
+        Sync.active && b.size > Sync.LIMIT ? h('span', { class: 'meta' }, 'Só neste aparelho (acima de 50 MB)') : null));
     attachLongPress(open, () => { if (!state.selMode) infoBook(b); });
     return h('article', { class: 'card' + (state.sel.has(b.id) ? ' sel' : ''), 'data-id': b.id }, open);
   }
@@ -3903,11 +3903,10 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
           h('p', { class: 'cdesc' }, st || 'Sincronizando…'),
           h('p', { class: 'cdesc' }, state.books.filter(b => !b.trashed && !b.archived).length + ' books · ' + state.books.filter(b => !b.trashed && b.archived).length + ' archived · ' + fmtSize(state.books.filter(b => !b.trashed).reduce((sum,b) => sum + (Number(b.size) || 0), 0))),
           Sync.lastErr && Sync.status === 'err' ? h('p', { class: 'cdesc', style: 'color:#b3261e' }, 'Detail: ' + Sync.lastErr) : null,
-          h('div', { class: 'mfoot', style: 'flex-wrap:wrap' },
+          h('div', { class: 'mfoot', style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px' },
             h('button', { class: 'btn primary', type: 'button', onclick: async e => { e.target.textContent = 'Aguarde…'; await Sync.poll(); draw(); } }, 'Sincronizar agora'),
-            SB.admin ? h('button', { class: 'btn', type: 'button', onclick: invitesDialog }, 'Códigos de convite') : null,
-            SB.admin ? h('button', { class: 'btn', type: 'button', onclick: usersDialog }, 'Manage users') : null,
-            h('button', { class: 'btn', type: 'button', onclick: async e => { if (!confirm('Sign out?\n\nYour synced library will remain stored in the cloud. Your personal library will no longer be visible until you sign in again. Unsynced data will remain in your local account storage.')) return; e.target.disabled = true; Sync.stop(); SB.signOut(); location.replace(location.pathname + location.search); } }, 'Sair')));
+            h('button', { class: 'btn', type: 'button', onclick: async e => { if (!confirm('Sign out?\n\nYour synced library will remain stored in the cloud. Your personal library will no longer be visible until you sign in again. Unsynced data will remain in your local account storage.')) return; e.target.disabled = true; Sync.stop(); SB.signOut(); location.replace(location.pathname + location.search); } }, 'Sair')),
+          SB.admin ? adminNavButton('shield','Administration',administrationDialog) : null);
         return;
       }
       const create = mode === 'new';
@@ -3937,8 +3936,23 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         h('p', { class: 'cdesc' }, 'Seus livros ficam salvos na sua conta e aparecem em todos os aparelhos em que você entrar.'), body));
   }
 
+  function adminNavButton(kind, label, fn) {
+    const paths = {shield:'M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z',ticket:'M4 5h16v4a3 3 0 0 0 0 6v4H4v-4a3 3 0 0 0 0-6z',users:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M22 21v-2a4 4 0 0 0-3-4 M16 3a4 4 0 0 1 0 8'};
+    const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    for (const [k,v] of Object.entries({viewBox:'0 0 24 24',width:'20',height:'20',fill:'none',stroke:'currentColor','stroke-width':'1.6','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'})) icon.setAttribute(k,v);
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path'); path.setAttribute('d',paths[kind]); icon.append(path);
+    return h('button',{class:'btn',type:'button',style:'display:flex;align-items:center;gap:10px;width:100%;margin-top:10px;text-align:left;padding:12px;min-width:0',onclick:fn},icon,h('span',{style:'flex:1'},label),h('span',{'aria-hidden':'true'},'›'));
+  }
+  function administrationDialog() {
+    if (!SB.on || !SB.admin) return accountDialog();
+    $('#sheetHost').replaceChildren(h('div',{class:'sheet-bg',onclick:closeSheet}),h('div',{class:'dlg',role:'dialog','aria-label':'Administration'},
+      h('div',{style:'display:flex;align-items:center;gap:10px'},h('button',{class:'btn',type:'button','aria-label':'Back',onclick:accountDialog},'←'),h('h2',{style:'flex:1;margin:0'},'Administration'),h('button',{class:'btn',type:'button','aria-label':'Close',onclick:closeSheet},'×')),
+      adminNavButton('ticket','Invite codes',invitesDialog),adminNavButton('users','Manage users',usersDialog)));
+  }
+
   /* ---------- códigos de convite (só a administradora; a checagem real é no servidor) ---------- */
   function invitesDialog() {
+    if (!SB.on || !SB.admin) return;
     const list = h('div', { style: 'max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:12px 0' });
     const note = h('input', { class: 'fld', type: 'text', placeholder: 'Observação (opcional)', 'aria-label': 'Observação (opcional)', maxlength: 80 });
     const err = h('p', { class: 'cdesc', style: 'color:#b3261e;min-height:1.2em;margin:6px 0 0' }, '');
@@ -3974,6 +3988,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
           h('button', { class: 'btn', type: 'button', onclick: () => copy(x.code) }, 'Copy ID'),
           h('button', { class: 'btn', type: 'button', onclick: () => { const n = prompt('Edit invitation note', x.note || ''); if (n !== null) act({ action: 'edit', code: x.code, note: n }); } }, 'Edit'),
           x.status === 'available' ? h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'revoke', code: x.code }, 'Revogar este código?') }, 'Revogar') : null,
+          x.status === 'revoked' && x.can_restore === true ? h('button', {class:'btn',type:'button',onclick:()=>act({action:'restore',code:x.code},'Restore this invitation? The original code will become valid again.')},'Restore') : null,
           h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'delete', code: x.code }, 'Delete this invitation? This does not delete the user or their books.') }, 'Apagar'))); }));
     };
     const gen = h('button', { class: 'btn primary', type: 'button', onclick: async e => {
@@ -3985,7 +4000,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Códigos de convite' }, h('h2', {}, 'Códigos de convite'),
         h('p', { class: 'cdesc' }, 'Each invitation is single-use. Use Copy code to retrieve an available invitation. Copy ID copies its identifier only.'),
         note, h('div', { class: 'mfoot', style: 'margin-top:8px' }, gen), err, filters, list,
-        h('div', { class: 'mfoot', style: 'margin-top:0' }, h('button', { class: 'btn', type: 'button', onclick: accountDialog }, 'Voltar'), h('button', { class: 'btn', type: 'button', onclick: closeSheet }, 'Fechar'))));
+        h('div', { class: 'mfoot', style: 'margin-top:0' }, h('button', { class: 'btn', type: 'button', onclick: administrationDialog }, 'Voltar'), h('button', { class: 'btn', type: 'button', onclick: closeSheet }, 'Fechar'))));
     load();
   }
 
@@ -4063,7 +4078,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     };
     const refresh=btn('Refresh',load);
     search.addEventListener('input',render);
-    $('#sheetHost').replaceChildren(h('div',{class:'sheet-bg',onclick:closeSheet}),h('div',{class:'dlg',role:'dialog','aria-label':'Manage users'},h('h2',{},'Manage users'),search,h('div',{class:'mfoot'},refresh),msg,list,h('div',{class:'mfoot'},btn('Back',accountDialog),btn('Close',closeSheet))));
+    $('#sheetHost').replaceChildren(h('div',{class:'sheet-bg',onclick:closeSheet}),h('div',{class:'dlg',role:'dialog','aria-label':'Manage users'},h('h2',{},'Manage users'),search,h('div',{class:'mfoot'},refresh),msg,list,h('div',{class:'mfoot'},btn('Back',administrationDialog),btn('Close',closeSheet))));
     load();
   }
 
