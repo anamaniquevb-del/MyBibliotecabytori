@@ -689,13 +689,6 @@ body.reading[data-rt="black"] { --read-bg: #000; --read-fg: #D4D4D4; --bg: #000;
 .dlg > .mgrp, .dlg > .mh, .dlg > .mfoot { flex-shrink: 0; }
 .mfoot { display: flex; gap: 10px; margin-top: 18px; }
 .mfoot .btn { flex: 1; }
-.mfoot .btn.account-sync-btn { font-size: 1rem; }
-.admin-nav.mrow { border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; padding: 12px 14px; }
-.admin-nav.mrow:hover { border-color: var(--accent); background: var(--accent-soft); }
-.admin-head-btn.btn { flex: none; width: 42px; min-height: 40px; padding: 0; color: var(--accent); }
-.admin-head-btn svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.admin-head-btn .ic { display: inline-flex; }
-
 .mfoot .btn.primary { padding-top: 12px; padding-bottom: 12px; font-size: 1.05rem; font-family: var(--font-read); font-weight: 600; }
 .lcardx { background: color-mix(in srgb, var(--fg) 6%, var(--surface)); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .lcardx .l1 { display: flex; align-items: center; gap: 12px; }
@@ -2174,51 +2167,227 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   const state = { selMode: false, sel: new Set(), visible: [], books: [], q: '', fs: '', ff: '', fsr: '', fsh: '', tab: 'all', tok: 0, pushed: false, libY: 0, cur: null, coverUrls: [] };
 
 
-  /* ---------- conta (Supabase): usuário + senha ---------- */
+  /* ---------- account / session security (V2) ---------- */
   const SB = (() => {
     const URL_ = 'https://yntrpyphpoguisalaspe.supabase.co', KEY = 'sb_publishable_Ld3XU_8d7_NVHF_pvmY14Q_IdszIr6I', LS = 'biblioteca-sb', UIDK = 'biblioteca-sync-uid';
-    let sess = null; try { sess = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) {}
-    const save = () => { try { if (sess) localStorage.setItem(LS, JSON.stringify(sess)); else localStorage.removeItem(LS); } catch (e) {} };
+    const NOTICE = 'biblioteca-session-notice';
+    const MUTEX = 'biblioteca-auth-session-v2';
+    const FN_ERR = 'Sem conexão. Tente de novo.';
+    const SESSION_ERR = 'Session expired. Please sign in again.';
+    const INACTIVE_ERR = 'This account is no longer active. Please contact the administrator.';
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const normUser = u => String(u || '').trim().toLowerCase();
     const validUser = u => /^[a-z0-9._-]{3,30}$/.test(u);
-    const email = u => u + '@mybiblioteca.app';
-    function adopt(j) {
-      if (!j || !j.access_token) return false;
-      const adm = j.is_admin !== undefined ? !!j.is_admin : !!(sess && sess.admin);
-      sess = { admin: adm, access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000 - 60000, uid: j.user && j.user.id || (sess && sess.uid), user: (j.user && j.user.email || (sess && sess.email) || '').replace(/@mybiblioteca\.app$/, ''), email: j.user && j.user.email || (sess && sess.email) };
-      save(); return true;
+    const noSession = () => Object.assign(new Error('no session'), { code: 'nosession' });
+    // Claims are used only for local session continuity; the server verifies authorization.
+    function claims(token) {
+      try {
+        const p = token.split('.')[1];
+        return JSON.parse(atob(p.replace(/-/g, '+').replace(/_/g, '/')));
+      } catch (_) { return null; }
+    }
+    function validSession(s) {
+      if (!s || typeof s !== 'object' || !UUID.test(s.uid || '') ||
+          typeof s.access !== 'string' || !s.access || s.access.length > 32768 ||
+          typeof s.refresh !== 'string' || !s.refresh || s.refresh.length > 8192 ||
+          !Number.isFinite(s.exp)) return null;
+      const c = claims(s.access);
+      if (!c || c.sub !== s.uid || !UUID.test(c.session_id || '')) return null;
+      return { uid: s.uid, access: s.access, refresh: s.refresh, exp: s.exp,
+        sid: c.session_id, admin: s.admin === true,
+        email: typeof s.email === 'string' ? s.email : '',
+        user: typeof s.user === 'string' ? s.user : '' };
+    }
+    function shared() {
+      try { return { readable: true, value: validSession(JSON.parse(localStorage.getItem(LS) || 'null')) }; }
+      catch (_) { return { readable: false, value: null }; }
+    }
+    const same = (a, b) => !!a && !!b && a.uid === b.uid && a.sid === b.sid;
+    const sameState = (a, b) => (!a && !b) || same(a, b);
+    let sess = shared().value, generation = 0, closing = false, authBusy = false;
+    const scope = new AbortController();
+    let refreshJob = null, activeJob = null;
+    function reload() { location.replace(location.pathname + location.search); }
+    function rememberNotice(msg) { try { if (msg) sessionStorage.setItem(NOTICE, msg); } catch (_) {} }
+    function takeNotice() { try { const v = sessionStorage.getItem(NOTICE); sessionStorage.removeItem(NOTICE); return v || ''; } catch (_) { return ''; } }
+    function persist(next) {
+      try {
+        if (next) localStorage.setItem(LS, JSON.stringify(next));
+        else localStorage.removeItem(LS);
+        return true;
+      } catch (_) { return false; }
+    }
+    function leave({ clear = false, message = '', revoke = false, reloadPage = true } = {}) {
+      if (closing) return;
+      const old = sess, disk = shared();
+      closing = true; generation++; authBusy = false; scope.abort(); sess = null;
+      // Never erase a different session created by another tab.
+      if (clear && (!disk.readable || sameState(old, disk.value))) persist(null);
+      if (message) rememberNotice(message);
+      Sync.stop();
+      if (revoke && old) {
+        fetch(URL_ + '/auth/v1/logout?scope=local', { method: 'POST', keepalive: true,
+          headers: { apikey: KEY, Authorization: 'Bearer ' + old.access } }).catch(() => {});
+      }
+      if (reloadPage) reload();
+    }
+    function reconcile() {
+      if (closing) return false;
+      const disk = shared();
+      if (!disk.readable) return true;
+      if (!sameState(sess, disk.value)) {
+        leave({ message: '', clear: false });
+        return false;
+      }
+      if (disk.value) sess = disk.value;
+      return true;
+    }
+    function guard(g, id) {
+      if (!reconcile() || g !== generation || !sess || sess.sid !== id) throw noSession();
+    }
+    function responseSession(j, base) {
+      if (!j || typeof j.access_token !== 'string' || typeof j.refresh_token !== 'string') return null;
+      const user = j.user, uid = user && user.id || base && base.uid;
+      const email = user && user.email || base && base.email || '';
+      const expires = Number(j.expires_in);
+      if (!Number.isFinite(expires) || expires <= 0) return null;
+      const next = validSession({ uid, access: j.access_token, refresh: j.refresh_token,
+        exp: Date.now() + Math.max(0, expires * 1000 - 60000),
+        user: email.replace(/@mybiblioteca\.app$/, ''), email,
+        admin: base ? base.admin : j.is_admin === true });
+      return next && (!base || same(next, base)) ? next : null;
     }
     async function auth(path, body) {
-      const r = await fetch(URL_ + '/auth/v1/' + path, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      let j = null; try { j = await r.json(); } catch (e) {}
-      return { ok: r.ok, status: r.status, j: j || {} };
+      const attempt = new AbortController();
+      const cancel = () => attempt.abort();
+      if (scope.signal.aborted) throw noSession();
+      scope.signal.addEventListener('abort', cancel, { once: true });
+      const timeout = setTimeout(cancel, 15000);
+      try {
+        const r = await fetch(URL_ + '/auth/v1/' + path, { method: 'POST',
+          signal: attempt.signal, cache: 'no-store', headers: { apikey: KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body) });
+        const j = await r.json().catch(() => ({}));
+        return { ok: r.ok, status: r.status, j };
+      } finally {
+        clearTimeout(timeout); scope.signal.removeEventListener('abort', cancel);
+      }
     }
-    async function refresh() {
-      if (!sess || !sess.refresh) return false;
-      const previous = sess;
-      const r = await auth('token?grant_type=refresh_token', { refresh_token: sess.refresh });
-      if (sess !== previous) return false;
-      if (r.ok && adopt(r.j)) return true;
-      if (r.status === 400 || r.status === 401) { sess = null; save(); location.replace(location.pathname + location.search); }
-      return false;
+    function withLock(fn) {
+      if (navigator.locks && typeof navigator.locks.request === 'function') {
+        return navigator.locks.request(MUTEX, { signal: scope.signal }, fn);
+      }
+      return fn(); // Older browsers: in-tab single flight + shared-session reconciliation.
     }
+    async function refresh(failedAccess) {
+      if (!reconcile() || !sess) return false;
+      if (failedAccess && sess.access !== failedAccess) return true;
+      if (refreshJob) {
+        await refreshJob;
+        return !closing && !!sess && (failedAccess ? sess.access !== failedAccess : Date.now() < sess.exp);
+      }
+      const g = generation, id = sess.sid, expected = failedAccess || sess.access;
+      const run = async () => {
+        guard(g, id);
+        if (sess.access !== expected) return true;
+        if (!failedAccess && Date.now() < sess.exp) return true;
+        const previous = sess;
+        const r = await auth('token?grant_type=refresh_token', { refresh_token: previous.refresh });
+        guard(g, id);
+        if (sess.access !== previous.access || sess.refresh !== previous.refresh) return true;
+        if (r.ok) {
+          const next = responseSession(r.j, previous);
+          if (!next) return false;
+          if (!persist(next)) return false;
+          sess = next;
+          return true;
+        }
+        if ([400, 401, 403].includes(r.status) && (r.j.error_code || r.j.code || r.j.error)) {
+          // Allow a concurrent refresh in an older browser to publish its new tokens.
+          if (!navigator.locks) await new Promise(resolve => setTimeout(resolve, 350));
+          guard(g, id);
+          if (sess.access !== previous.access || sess.refresh !== previous.refresh) return true;
+          leave({ clear: true, message: SESSION_ERR });
+        }
+        return false;
+      };
+      const job = Promise.resolve().then(() => withLock(run)).catch(() => false);
+      refreshJob = job;
+      try { return await job; }
+      finally { if (refreshJob === job) refreshJob = null; }
+    }
+    const responseOwners = new WeakMap();
     async function fetchAuth(path, opt) {
-      if (!sess) throw Object.assign(new Error('no session'), { code: 'nosession' });
-      if (Date.now() > sess.exp) await refresh();
-      if (!sess) throw Object.assign(new Error('no session'), { code: 'nosession' });
-      const go = () => fetch(URL_ + path, Object.assign({}, opt, { headers: Object.assign({ apikey: KEY, Authorization: 'Bearer ' + sess.access }, opt && opt.headers) }));
-      let r = await go();
-      if (r.status === 401 && await refresh()) r = await go();
+      if (!reconcile() || !sess) throw noSession();
+      const g = generation, id = sess.sid;
+      const go = async () => {
+        guard(g, id);
+        const token = sess.access;
+        const headers = new Headers(opt && opt.headers);
+        headers.set('apikey', KEY); headers.set('Authorization', 'Bearer ' + token);
+        const r = await fetch(URL_ + path, Object.assign({}, opt, { headers, signal: scope.signal, cache: 'no-store' }));
+        guard(g, id);
+        responseOwners.set(r, { g, id });
+        return { r, token };
+      };
+      if (Date.now() >= sess.exp && !await refresh()) {
+        guard(g, id);
+        throw Object.assign(new Error('Unable to refresh session'), { code: 'refresh_unavailable' });
+      }
+      let { r, token } = await go();
+      if (r.status === 401 && await refresh(token)) ({ r } = await go());
+      guard(g, id);
       return r;
     }
-    const FN_ERR = 'Sem conexão. Tente de novo.';
+    function verifyResponse(r) {
+      const owner = responseOwners.get(r);
+      if (owner) guard(owner.g, owner.id);
+    }
+    async function json(r) {
+      verifyResponse(r);
+      if (!r.ok) throw Object.assign(new Error('http ' + r.status), { status: r.status });
+      const j = await r.json();
+      verifyResponse(r);
+      return j;
+    }
+    async function checkActive() {
+      if (!reconcile() || !sess) throw noSession();
+      if (activeJob) return activeJob;
+      const job = (async () => {
+        const r = await fetchAuth('/rest/v1/rpc/account_is_active', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const value = await json(r);
+        if (typeof value !== 'boolean') throw new Error('Unable to verify account status');
+        if (!value) { leave({ clear: true, message: INACTIVE_ERR }); throw noSession(); }
+        return true;
+      })();
+      activeJob = job;
+      try { return await job; }
+      finally { if (activeJob === job) activeJob = null; }
+    }
     async function callFn(name, body) {
-      let r, j = {};
-      try { r = await fetch(URL_ + '/functions/v1/' + name, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); j = await r.json().catch(() => ({})); }
-      catch (e) { return { err: FN_ERR }; }
-      if (!r.ok && !(r.status === 201 && j.created)) return { err: j.error || ('Erro ' + r.status) };
-      if (!adopt(j)) return { err: j.error || 'Conta criada. Entre com seu usuário e senha.', created: !!j.created };
-      return { ok: true };
+      if (authBusy || closing || !reconcile() || sess) return { err: 'Please wait.' };
+      authBusy = true; const g = generation;
+      try {
+        const r = await fetch(URL_ + '/functions/v1/' + name, { method: 'POST', signal: scope.signal,
+          cache: 'no-store', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body) });
+        const j = await r.json().catch(() => ({}));
+        if (closing || g !== generation || !reconcile() || sess) return { err: FN_ERR };
+        if (!r.ok) return { err: j.error || ('Erro ' + r.status) };
+        const next = responseSession(j, null);
+        if (!next) return { err: j.error || 'Conta criada. Entre com seu usuário e senha.', created: !!j.created };
+        const committed = await withLock(() => {
+          if (closing || generation !== g || !reconcile() || sess) return false;
+          if (!persist(next)) return false;
+          sess = next;
+          // Stop this page before any work can run using a newly signed-in account.
+          scope.abort(); closing = true; generation++; Sync.stop(); reload();
+          return true;
+        });
+        return committed ? { ok: true } : { err: 'Unable to save session. Please check browser storage and try again.' };
+      } catch (_) { return { err: FN_ERR }; }
+      finally { authBusy = false; }
     }
     function signIn(u, p) {
       u = normUser(u);
@@ -2233,21 +2402,28 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       return callFn('signup', { username: u, password: p, code: String(code).trim() });
     }
     async function manage(body, endpoint = 'manage-invites') {
-      let r; try { r = await fetchAuth('/functions/v1/' + endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch (e) { return { err: FN_ERR }; }
-      const j = await r.json().catch(() => ({}));
-      return r.ok ? j : { err: j.error || ('Erro ' + r.status) };
+      try {
+        if (!sess || !sess.admin) return { err: 'Access denied.' };
+        const r = await fetchAuth('/functions/v1/' + endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const j = await r.json().catch(() => ({}));
+        verifyResponse(r);
+        return r.ok ? j : { err: j.error || ('Erro ' + r.status) };
+      } catch (_) { return { err: FN_ERR }; }
     }
-    function signOut() { const old = sess; sess = null; save(); if (old) fetch(URL_ + '/auth/v1/logout?scope=local', {method:'POST', headers:{apikey:KEY, Authorization:'Bearer ' + old.access}}).catch(() => {}); }
+    function signOut() { leave({ clear: true, revoke: true }); }
     const rest = (path, opt) => fetchAuth('/rest/v1/' + path, opt);
-    const json = async r => { if (!r.ok) throw Object.assign(new Error('http ' + r.status), { status: r.status }); return r.json(); };
-    return { URL_, UIDK, signIn, signUp, manage, signOut, rest, json, fetchAuth, get on() { return !!sess; }, get uid() { return sess && sess.uid; }, get user() { return sess && (sess.uid === '24b0da95-75ec-463b-961c-0d299e198e3c' ? 'whoistorii' : sess.user); }, get admin() { return !!(sess && sess.admin); } };
+    return { URL_, UIDK, signIn, signUp, manage, signOut, rest, json, fetchAuth, verifyResponse, checkActive, reconcile, takeNotice,
+      get on() { return !closing && !!sess; }, get uid() { return !closing && sess ? sess.uid : null; },
+      get user() { return !closing && sess && (sess.uid === '24b0da95-75ec-463b-961c-0d299e198e3c' ? 'whoistorii' : sess.user); },
+      get admin() { return !closing && !!(sess && sess.admin); } };
   })();
 
   /* ---------- sincronização pela conta (db + assets da página) ---------- */
   const Sync = (() => {
     const LIMIT = 50 * 1024 * 1024;           // arquivos de até 50 MB vão para a nuvem
     const MIME = { pdf: 'application/pdf', epub: 'application/epub+zip', txt: 'text/plain', html: 'text/html' };
-    const DEL_KEY = 'biblioteca-del';
+    const DEL_KEY = 'biblioteca-del:' + (SB.uid || 'guest');
+    const owner = SB.uid;
     let meta = null, daysPushT = 0;
     let col = null, assets = null, ready = false, status = 'off', fullWarned = false;
     const timers = new Map(), inflight = new Set(), covCache = new WeakMap(), recent = new Map();
@@ -2256,9 +2432,10 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
 
     const eligible = b => !!b && b.size <= LIMIT;
     const sleep = ms => new Promise(r => setTimeout(r, ms));
-    const delList = () => { try { return JSON.parse(localStorage.getItem(DEL_KEY + ':' + (SB.uid || 'guest')) || '[]'); } catch (e) { return []; } };
-    const setDelList = l => { try { localStorage.setItem(DEL_KEY + ':' + (SB.uid || 'guest'), JSON.stringify(l)); } catch (e) {} };
-    const queue = fn => { chain = chain.then(fn).catch(() => {}); return chain; };
+    const delList = () => { try { return JSON.parse(localStorage.getItem(DEL_KEY) || '[]'); } catch (e) { return []; } };
+    const setDelList = l => { try { localStorage.setItem(DEL_KEY, JSON.stringify(l)); } catch (e) {} };
+    const canWork = () => ready && (!owner || (SB.on && SB.uid === owner && SB.reconcile()));
+    const queue = fn => { chain = chain.then(() => canWork() ? fn() : undefined).catch(() => {}); return chain; };
 
     function show() {
       const el = $('#syncInfo'); if (!el) return;
@@ -2331,6 +2508,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         const r = await assets.upload(new Blob([txt], { type: 'text/plain' }), { type: 'text/plain' });
         b.fileId = r.id; b.fileEnc = 'b64';
       }
+      if (!canWork()) return false;
       await Store.putBook(b, true);
       await sleep(200);
       return true;
@@ -2338,17 +2516,21 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
 
     async function pushNow(id) {
       const b = state.books.find(x => x.id === id);
-      if (!b || !ready || !eligible(b)) return;
+      if (!b || !canWork() || !eligible(b)) return;
       inflight.add(id); show();
       try {
         if (!b.fileId && !(await uploadFile(b))) return;
+        if (!canWork()) return;
         let doc = await toDoc(b);
+        if (!canWork()) return;
         if (JSON.stringify(doc).length > 240000) { doc.cover = null; }
         await col.doc(id).set(doc);
+        if (!canWork()) return;
         b.cloud = true; recent.set(id, Date.now());
         await Store.putBook(b, true);
         setStatus('ok');
       } catch (e) {
+        if (!canWork()) return;
         if (e && e.code === 'quota_or_state') { setStatus('full'); if (!fullWarned) { fullWarned = true; toast('O armazenamento na nuvem está cheio. Este livro ficou só neste aparelho.', 5000); } }
         else { lastErr = 'envio: ' + ((e && (e.status ? 'HTTP ' + e.status : e.message)) || 'erro'); setStatus('err'); clearTimeout(timers.get(id)); timers.set(id, setTimeout(() => { timers.delete(id); queue(() => pushNow(id)); }, 20000)); }
       } finally { inflight.delete(id); show(); }
@@ -2361,14 +2543,18 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     }
 
     async function remove(b) {
-      if (!ready || !eligible(b) || !b.cloud) return;
+      if (!canWork() || !eligible(b) || !b.cloud) return;
       const l = delList(); if (l.indexOf(b.id) < 0) { l.push(b.id); setDelList(l); }
       clearTimeout(timers.get(b.id)); timers.delete(b.id);
       await queue(async () => {
         try {
+          if (sbMode) await SB.checkActive();
+          if (!canWork()) return;
           await col.doc(b.id).delete();
+          if (!canWork()) return;
           if (b.fileId && assets) { try { await assets.delete(b.fileId); } catch (e) {} }
-          setDelList(delList().filter(x => x !== b.id));
+          if (sbMode) await SB.checkActive();
+          if (canWork()) setDelList(delList().filter(x => x !== b.id));
         } catch (e) { setStatus('err'); }
       });
     }
@@ -2379,7 +2565,9 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       let blob;
       if (b.fileEnc === 'b64') blob = new Blob([fromB64((await r.text()).trim())], { type: MIME[b.type] || '' });
       else blob = new Blob([await r.arrayBuffer()], { type: MIME[b.type] || '' });
+      if (owner) { SB.verifyResponse(r); if (!canWork()) throw new Error('Session changed'); }
       try { await Store.putFile(b.id, blob); } catch (e) {}
+      if (owner && !canWork()) throw new Error('Session changed');
       return blob;
     }
 
@@ -2388,8 +2576,9 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       renderT = setTimeout(() => { if ($('#reader').hidden) renderLibrary(); }, 150);
     }
     async function applyRemote(r) {
-      if (!r || !r.id || delList().indexOf(r.id) >= 0) return;
+      if (!canWork() || !r || !r.id || delList().indexOf(r.id) >= 0) return;
       const loc = state.books.find(x => x.id === r.id);
+      if (r._syncStub && (!loc || (loc.updated || 0) < (r.updated || 0))) return;
       if (loc && (loc.updated || 0) >= (r.updated || 0)) {
         if (!loc.cloud) { loc.cloud = true; await Store.putBook(loc, true); }
         if ((loc.updated || 0) > (r.updated || 0)) touch(loc);
@@ -2417,18 +2606,21 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     }
     function onSnap(snap) {
       applyChain = applyChain.then(async () => {
+        if (!canWork()) return;
         const remote = new Map();
         for (const d of snap.docs) { const data = d.data(); if (data) remote.set(d.id, Object.assign({}, data, { id: d.id })); }
-        for (const r of remote.values()) await applyRemote(r);
+        for (const r of remote.values()) { if (!canWork()) return; await applyRemote(r); }
+        if (!canWork()) return;
         if (snap.metadata && snap.metadata.fromCache) return;
         /* livros que já estiveram na nuvem e sumiram de lá foram removidos em outro aparelho */
         const gone = state.books.filter(b => b.cloud && eligible(b) && !remote.has(b.id) && !inflight.has(b.id) && !timers.has(b.id) && !((recent.get(b.id) || 0) > (snap.t || 0)));
         if (gone.length && remote.size === 0) { gone.forEach(b => { b.cloud = false; touch(b); }); }   // nuvem vazia: mais seguro reenviar
-        else for (const b of gone) await dropLocal(b);
+        else for (const b of gone) { if (!canWork()) return; await dropLocal(b); }
         /* livros ainda não enviados (por exemplo, os que já estavam aqui antes) */
         state.books.filter(b => !b.cloud && eligible(b) && !remote.has(b.id) && !timers.has(b.id) && !inflight.has(b.id)).forEach(touch);
         if (!timers.size && !inflight.size) setStatus('ok');
       }).catch(() => {});
+      return applyChain;
     }
 
     /* ----- Supabase: mesma interface (col/assets/meta), com consulta periódica no lugar do tempo real ----- */
@@ -2449,24 +2641,53 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       };
       meta = { set: d => sbUp('meta?on_conflict=user_id', { days: d.days, updated: Date.now() }) };
     }
+    const quoteFilter = id => '"' + String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
     async function poll() {
-      if (!sbMode || polling || !SB.on) return;
+      if (!sbMode || polling || !canWork()) return;
       polling = true; const t0 = Date.now();
       try {
-        const list = await SB.json(await SB.rest('books?select=id,updated&limit=5000'));
+        // RLS can return an empty result for an inactive user. Never treat it as deletion.
+        await SB.checkActive();
+        if (!canWork()) return;
+        const list = [], seen = new Set();
+        let offset = 0;
+        for (;;) {
+          const page = await SB.json(await SB.rest('books?select=id,updated&order=id.asc&limit=200&offset=' + offset));
+          if (!Array.isArray(page)) throw new Error('Invalid library response');
+          if (!page.length) break;
+          for (const row of page) {
+            if (!row || typeof row.id !== 'string' || seen.has(row.id)) throw new Error('Library changed during sync; retrying');
+            seen.add(row.id); list.push(row);
+          }
+          offset += page.length;
+          if (!canWork()) return;
+        }
+        // Offset pagination can shift when another device writes. Confirm missing IDs
+        // individually in small batches before they may be considered deleted.
+        const missing = state.books.filter(b => b.cloud && eligible(b) && !seen.has(b.id)).map(b => b.id);
+        for (let i = 0; i < missing.length; i += 15) {
+          const ids = missing.slice(i, i + 15).map(quoteFilter).join(',');
+          const rows = await SB.json(await SB.rest('books?select=id,updated&id=in.(' + encodeURIComponent(ids) + ')'));
+          if (!Array.isArray(rows)) throw new Error('Invalid library response');
+          for (const row of rows) if (!seen.has(row.id)) { seen.add(row.id); list.push(row); }
+        }
         const need = list.filter(x => { const l = state.books.find(b => b.id === x.id); return !l || (l.updated || 0) < (x.updated || 0); }).map(x => x.id);
         const full = new Map();
         for (let i = 0; i < need.length; i += 15) {
-          const ids = need.slice(i, i + 15).map(x => '"' + x.replace(/"/g, '') + '"').join(',');
+          const ids = need.slice(i, i + 15).map(quoteFilter).join(',');
           const rows = await SB.json(await SB.rest('books?select=id,data&id=in.(' + encodeURIComponent(ids) + ')'));
-          rows.forEach(r => full.set(r.id, r.data));
+          if (!Array.isArray(rows)) throw new Error('Invalid book details');
+          rows.forEach(r => { if (r && r.data && typeof r.data === 'object') full.set(r.id, r.data); });
         }
-        const docs = list.map(x => ({ id: x.id, data: () => full.get(x.id) || { updated: x.updated } }));
-        try {
-          const m = await SB.json(await SB.rest('meta?select=days&limit=1'));
-          if (metaH) metaH(m && m[0] ? { exists: true, data: () => ({ days: m[0].days }) } : { exists: false, data: () => null });
-        } catch (e) {}
-        onSnap({ docs, metadata: { fromCache: false }, t: t0 });
+        if (need.some(id => !full.has(id))) throw new Error('Library changed during sync; retrying');
+        const docs = list.map(x => ({ id: x.id, data: () => full.get(x.id) || { updated: x.updated, _syncStub: true } }));
+        let m, metaRead = false;
+        try { m = await SB.json(await SB.rest('meta?select=days&limit=1')); metaRead = Array.isArray(m); }
+        catch (_) {}
+        await SB.checkActive();
+        if (!canWork()) return;
+        if (metaRead && metaH) metaH(m[0] ? { exists: true, data: () => ({ days: m[0].days }) } : { exists: false, data: () => null });
+        await onSnap({ docs, metadata: { fromCache: false }, t: t0 });
         if (status === 'err') setStatus('ok');
       } catch (e) {
         lastErr = (e && (e.status ? 'HTTP ' + e.status : e.message)) || 'erro'; if (e && e.code === 'nosession') stop(); else setStatus('err');
@@ -2486,8 +2707,9 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         if (d && d.days && Object.keys(state.days).some(k => !(k in d.days) || state.days[k] > d.days[k])) pushDays();
         else if (!d && Object.keys(state.days).length) pushDays();
       };
-      delList().forEach(id => { queue(async () => { try { await col.doc(id).delete(); setDelList(delList().filter(x => x !== id)); } catch (e) {} }); });
       await poll();
+      if (!canWork()) return false;
+      delList().forEach(id => { queue(async () => { try { await SB.checkActive(); if (!canWork()) return; await col.doc(id).delete(); await SB.checkActive(); if (canWork()) setDelList(delList().filter(x => x !== id)); } catch (e) {} }); });
       clearInterval(pollT); pollT = setInterval(poll, 25000);
       return true;
     }
@@ -3911,8 +4133,8 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
           h('p', { class: 'cdesc' }, state.books.filter(b => !b.trashed && !b.archived).length + ' books · ' + state.books.filter(b => !b.trashed && b.archived).length + ' archived · ' + fmtSize(state.books.filter(b => !b.trashed).reduce((sum,b) => sum + (Number(b.size) || 0), 0))),
           Sync.lastErr && Sync.status === 'err' ? h('p', { class: 'cdesc', style: 'color:#b3261e' }, 'Detail: ' + Sync.lastErr) : null,
           h('div', { class: 'mfoot', style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px' },
-            h('button', { class: 'btn primary account-sync-btn', type: 'button', onclick: async e => { e.target.textContent = 'Aguarde…'; await Sync.poll(); draw(); } }, 'Sincronizar agora'),
-            h('button', { class: 'btn', type: 'button', onclick: async e => { if (!confirm('Sign out?\n\nYour synced library will remain stored in the cloud. Your personal library will no longer be visible until you sign in again. Unsynced data will remain in your local account storage.')) return; e.target.disabled = true; Sync.stop(); SB.signOut(); location.replace(location.pathname + location.search); } }, 'Sair')),
+            h('button', { class: 'btn primary', type: 'button', onclick: async e => { e.target.textContent = 'Aguarde…'; await Sync.poll(); draw(); } }, 'Sincronizar agora'),
+            h('button', { class: 'btn', type: 'button', onclick: async e => { if (!confirm('Sign out?\n\nYour synced library will remain stored in the cloud. Your personal library will no longer be visible until you sign in again. Unsynced data will remain in your local account storage.')) return; e.target.disabled = true; SB.signOut(); } }, 'Sair')),
           SB.admin ? adminNavButton('shield','Administration',administrationDialog) : null);
         return;
       }
@@ -3923,10 +4145,11 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       const msg = h('p', { class: 'cdesc', style: 'color:#b3261e;min-height:1.2em;margin:8px 0 0' }, err || '');
       const go = h('button', { class: 'btn primary', type: 'button' }, create ? 'Criar conta' : 'Entrar');
       const run = async () => {
+        if (go.disabled) return;
         go.disabled = true; msg.textContent = '';
         const r = create ? await SB.signUp(u.value, p.value, c.value) : await SB.signIn(u.value, p.value);
         if (!r.ok) { go.disabled = false; if (r.created) { draw('in', r.err); return; } msg.textContent = r.err; return; }
-        location.replace(location.pathname + location.search);
+        // The session controller has already started the account reload.
       };
       go.onclick = run; (c || p).addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
       put(
@@ -3945,19 +4168,15 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
 
   function adminNavButton(kind, label, fn) {
     const paths = {shield:'M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z',ticket:'M4 5h16v4a3 3 0 0 0 0 6v4H4v-4a3 3 0 0 0 0-6z',users:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M22 21v-2a4 4 0 0 0-3-4 M16 3a4 4 0 0 1 0 8'};
-    const icon = h('span', {class:'ic','aria-hidden':'true'});
-    icon.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + paths[kind] + '"/></svg>';
-    return h('button',{class:'mrow admin-nav',type:'button',onclick:fn},icon,h('span',{class:'lb'},label),mIc('chev','ch'));
-  }
-  function adminHeaderButton(label, path, fn) {
-    const icon = h('span',{class:'ic','aria-hidden':'true'});
-    icon.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + path + '"/></svg>';
-    return h('button',{class:'btn admin-head-btn',type:'button','aria-label':label,onclick:fn},icon);
+    const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    for (const [k,v] of Object.entries({viewBox:'0 0 24 24',width:'20',height:'20',fill:'none',stroke:'currentColor','stroke-width':'1.6','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'})) icon.setAttribute(k,v);
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path'); path.setAttribute('d',paths[kind]); icon.append(path);
+    return h('button',{class:'btn',type:'button',style:'display:flex;align-items:center;gap:10px;width:100%;margin-top:10px;text-align:left;padding:12px;min-width:0',onclick:fn},icon,h('span',{style:'flex:1'},label),h('span',{'aria-hidden':'true'},'›'));
   }
   function administrationDialog() {
     if (!SB.on || !SB.admin) return accountDialog();
     $('#sheetHost').replaceChildren(h('div',{class:'sheet-bg',onclick:closeSheet}),h('div',{class:'dlg',role:'dialog','aria-label':'Administration'},
-      h('div',{style:'display:flex;align-items:center;gap:10px'},adminHeaderButton('Back','M19 12H5m7-7-7 7 7 7',accountDialog),h('h2',{style:'flex:1;margin:0'},'Administration'),adminHeaderButton('Close','M6 6l12 12M18 6L6 18',closeSheet)),
+      h('div',{style:'display:flex;align-items:center;gap:10px'},h('button',{class:'btn',type:'button','aria-label':'Back',onclick:accountDialog},'←'),h('h2',{style:'flex:1;margin:0'},'Administration'),h('button',{class:'btn',type:'button','aria-label':'Close',onclick:closeSheet},'×')),
       adminNavButton('ticket','Invite codes',invitesDialog),adminNavButton('users','Manage users',usersDialog)));
   }
 
@@ -5973,9 +6192,13 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   });
 
   setSize(getSize());
-  window.addEventListener('storage', e => { if (e.key === 'biblioteca-sb') { let uid = null; try { uid = JSON.parse(e.newValue || 'null')?.uid || null; } catch (_) {} if (uid !== (SB.uid || null)) { Sync.stop(); location.replace(location.pathname + location.search); } } });
+  window.addEventListener('storage', e => { if (e.key === 'biblioteca-sb' || e.key === null) SB.reconcile(); });
+  window.addEventListener('pageshow', () => SB.reconcile());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') SB.reconcile(); });
   (async function init() {
+    if (!SB.reconcile()) return;
     await Store.init();
+    if (!SB.reconcile()) return;
     if (Store.mode === 'mem') $('#memBanner').hidden = false;
     try { state.books = await Store.allBooks(); } catch (e) { state.books = []; }
     for (const k of Object.keys(Sug)) {
@@ -6005,6 +6228,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     renderLibrary();
     route();
     state.ready = true;
+    const sessionNotice = SB.takeNotice(); if (sessionNotice) toast(sessionNotice, 7000);
     if (/[?&]ao3=1/.test(location.search)) { toast('Recebendo a fic da AO3…', 10000); try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {} }
     Sync.start();
     try { if (!localStorage.getItem('biblioteca-welcome')) { if (state.books.length || SB.on) localStorage.setItem('biblioteca-welcome', '1'); else setTimeout(() => { if (!state.books.length && !$('#sheetHost').children.length) welcomeDialog(); }, 600); } } catch (e) {}
