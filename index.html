@@ -686,18 +686,17 @@ body.reading[data-rt="black"] { --read-bg: #000; --read-fg: #D4D4D4; --bg: #000;
 .menu-dialog-back svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .menu-dialog-footer { flex-shrink: 0; }
 .account-dialog-footer { margin-top: 14px; }
-.admin-nav-btn { margin-top: 10px; }
+.btn.admin-nav-btn { margin-top: 10px; font-family: var(--font-read); font-size: 1.2rem; min-height: 52px; }
 .admin-nav-list { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
 .admin-nav-list .admin-nav-btn { margin-top: 0; }
 .aa-tabs.account-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 4px 0 12px; }
 .account-tabs button { min-width: 0; min-height: 46px; height: auto; padding: 6px; line-height: 1.2; }
 .account-tabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
-.admin-nav-chevron { flex: none; color: var(--muted); }
 .mrow .ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .mrow .lb { flex: 1; min-width: 0; }
 .mrow .sb { flex: none; max-width: 48%; text-align: right; color: var(--muted); font-size: 0.95rem; }
-.mrow .ch { flex: none; display: inline-flex; color: var(--muted); }
-.mrow .ch svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mrow .ch, .admin-nav-btn .ch { flex: none; display: inline-flex; color: var(--muted); }
+.mrow .ch svg, .admin-nav-btn .ch svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .mrow .ch.up { transform: rotate(180deg); }
 .mgrp .acc-b { padding: 4px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
 .dlg > .mgrp, .dlg > .mh, .dlg > .mfoot { flex-shrink: 0; }
@@ -772,7 +771,7 @@ body.reading[data-rt="black"] { --read-bg: #000; --read-fg: #D4D4D4; --bg: #000;
 .dlg.admin-dialog .cdesc { font-size: 0.95rem; }
 .dlg.admin-dialog .fld { font-size: 1.05rem; }
 .dlg.admin-dialog .btn:not(.menu-dialog-back) { font-size: 1.05rem; }
-.dlg.admin-dialog .admin-nav-list .admin-nav-btn { font-size: 1.1rem; min-height: 48px; }
+.dlg.admin-dialog .admin-nav-list .admin-nav-btn { font-size: 1.2rem; min-height: 52px; }
 @media (max-width: 400px) {
   .dlg.admin-dialog { padding: 16px; gap: 12px; }
   .dlg.admin-dialog h2 { font-size: 1.4rem; }
@@ -4223,7 +4222,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
     for (const [k,v] of Object.entries({class:'admin-nav-icon',viewBox:'0 0 24 24',width:'20',height:'20',fill:'none',stroke:'currentColor','stroke-width':'1.6','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'})) icon.setAttribute(k,v);
     const path = document.createElementNS('http://www.w3.org/2000/svg','path'); path.setAttribute('d',paths[kind]); icon.append(path);
-    return h('button',{class:'btn admin-nav-btn',type:'button',style:'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px;min-width:0',onclick:fn},icon,h('span',{style:'flex:1'},label),h('span',{class:'admin-nav-chevron','aria-hidden':'true'},'›'));
+    return h('button',{class:'btn admin-nav-btn',type:'button',style:'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 16px;min-width:0',onclick:fn},icon,h('span',{style:'flex:1;min-width:0'},label),mIc('chev','ch'));
   }
   function administrationDialog() {
     if (!SB.on || !SB.admin) return accountDialog();
