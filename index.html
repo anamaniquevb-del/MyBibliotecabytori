@@ -2787,8 +2787,208 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   }
 
   /* ---------- EPUB ---------- */
-  const resolvePath = (from, href) => decodeURIComponent(new URL(href, 'http://x/' + from).pathname.slice(1));
-  const hashOf = href => { const i = href.indexOf('#'); return i >= 0 ? decodeURIComponent(href.slice(i + 1)) : ''; };
+  /* Reader Security V3: never attach imported markup or resource attributes to the app.
+     Rebuild a detached, allowlisted HTML tree; only verified local images are decoded. */
+  const BOOK_HTML_NS = 'http://www.w3.org/1999/xhtml', BOOK_SVG_NS = 'http://www.w3.org/2000/svg';
+  const BOOK_ELEMENTS = new Set('a abbr address article aside b bdi bdo big blockquote br caption center cite code col colgroup dd del details dfn div dl dt em figcaption figure font footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main mark nav ol p picture pre q rp rt ruby s samp section small span strike strong sub summary sup table tbody td th thead tfoot time tr tt u ul var wbr'.split(' '));
+  const BOOK_DROP = new Set('script style link base iframe frame frameset object embed applet form input button select option textarea template noscript audio video source track canvas portal fencedframe dialog'.split(' '));
+  const BOOK_ATTRS = ['id','class','title','lang','dir','alt','width','height','colspan','rowspan','span','scope','start','reversed','value','open','align','valign','border','cellpadding','cellspacing','epub:type'];
+  function bookReference(value) {
+    const s = String(value || '').trim();
+    if (!s || /[\u0000-\u001f\u007f\\]/.test(s) || s.startsWith('//')) return '';
+    if (/^[a-z][a-z\d+.-]*:/i.test(s)) {
+      if (!/^https?:\/\//i.test(s)) return '';
+      try { const u = new URL(s); return u.username || u.password ? '' : u.href; } catch (_) { return ''; }
+    }
+    // Relative references are resolved only inside the book archive, never on the network.
+    try { decodeURIComponent(s); return s; } catch (_) { return ''; }
+  }
+  const resolvePath = (from, href) => {
+    try {
+      const ref = bookReference(href);
+      if (!ref || /^https?:/i.test(ref)) return '';
+      const u = new URL(ref, 'https://book.invalid/' + from);
+      return u.origin === 'https://book.invalid' ? decodeURIComponent(u.pathname.slice(1)) : '';
+    } catch (_) { return ''; }
+  };
+  const hashOf = href => { const i = String(href || '').indexOf('#'); try { return i >= 0 ? decodeURIComponent(href.slice(i + 1)) : ''; } catch (_) { return ''; } };
+  function bookImageRef(value) {
+    const s = String(value || '').trim();
+    if (/^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|avif|x-icon|vnd\.microsoft\.icon|svg\+xml)(?:;[^,]*)?,/i.test(s)) return s;
+    const ref = bookReference(s);
+    return ref && !/^https?:/i.test(ref) && !ref.startsWith('#') ? ref : '';
+  }
+  function bookMarkupSource(raw, preferXml) {
+    if (preferXml) {
+      const xml = new DOMParser().parseFromString(String(raw || ''), 'application/xhtml+xml');
+      if (!xml.querySelector('parsererror') && xml.documentElement && xml.documentElement.namespaceURI === BOOK_HTML_NS) return { root: xml.body || xml.querySelector('body') || xml.documentElement, metadata: xml };
+    }
+    // Template contents are inert, including images and custom elements. Never move them to the active document.
+    const holder = document.createElement('template');
+    holder.innerHTML = String(raw || '');
+    return { root: holder.content, metadata: holder.content };
+  }
+  function htmlDoc(raw, preferXml = false) {
+    const {root, metadata} = bookMarkupSource(raw, preferXml);
+    const doc = document.implementation.createHTMLDocument('');
+    const title = metadata.querySelector('title');
+    if (title) doc.title = title.textContent;
+    const au = metadata.querySelector('meta[name="author" i]');
+    if (au) { const m = doc.createElement('meta'); m.name = 'author'; m.content = au.getAttribute('content') || ''; doc.head.append(m); }
+    const stack = [];
+    const enqueue = (source, dest) => { for (let i = source.childNodes.length - 1; i >= 0; i--) stack.push([source.childNodes[i], dest]); };
+    const makeImage = (node, value) => {
+      const el = doc.createElement('img');
+      for (const k of ['alt','title','width','height']) if (node.hasAttribute(k)) el.setAttribute(k, node.getAttribute(k));
+      const ref = bookImageRef(value);
+      if (ref) el.setAttribute('data-mb-reader-src', ref);
+      return el;
+    };
+    enqueue(root, doc.body);
+    while (stack.length) {
+      const [node, dest] = stack.pop();
+      if (node.nodeType === 3 || node.nodeType === 4) { dest.append(doc.createTextNode(node.nodeValue || '')); continue; }
+      if (node.nodeType !== 1) continue;
+      const tag = node.localName.toLowerCase();
+      if (node.namespaceURI === BOOK_SVG_NS && tag === 'svg') {
+        // EPUB cover pages commonly wrap a local raster image in an SVG container.
+        const children = [...node.querySelectorAll('image')].filter(x => x.namespaceURI === BOOK_SVG_NS && !x.closest('foreignObject'));
+        if (children.length === 1 && !node.querySelector('path,rect,circle,ellipse,line,polyline,polygon,text,use')) {
+          const im = children[0];
+          dest.append(makeImage(im, im.getAttribute('href') || im.getAttribute('xlink:href')));
+        } else {
+          // Vector drawings are rasterized off-DOM before display, never inserted as SVG markup.
+          const image = doc.createElement('img');
+          image.setAttribute('data-mb-reader-svg', new XMLSerializer().serializeToString(node));
+          dest.append(image);
+        }
+        continue;
+      }
+      if (node.namespaceURI !== BOOK_HTML_NS) continue;
+      if (BOOK_DROP.has(tag) || tag === 'title' || tag === 'meta' || tag === 'head') continue;
+      if (!BOOK_ELEMENTS.has(tag)) { enqueue(node, dest); continue; }
+      const el = doc.createElement(tag);
+      for (const k of BOOK_ATTRS) if (node.hasAttribute(k)) el.setAttribute(k, node.getAttribute(k));
+      if (tag === 'a') {
+        const href = bookReference(node.getAttribute('href'));
+        if (href) el.setAttribute('href', href);
+        if (!el.id && node.hasAttribute('name')) el.id = node.getAttribute('name');
+      } else if (tag === 'img') {
+        const ref = bookImageRef(node.getAttribute('src') || node.getAttribute('data-mb-reader-src'));
+        if (ref) el.setAttribute('data-mb-reader-src', ref);
+        // Internal HTML chapters are serialized from the already filtered detached document.
+        if (node.hasAttribute('data-mb-reader-svg')) el.setAttribute('data-mb-reader-svg', node.getAttribute('data-mb-reader-svg'));
+      }
+      dest.append(el);
+      enqueue(node, el);
+    }
+    return doc;
+  }
+  function bookRasterType(bytes) {
+    const b = bytes, ascii = (i,n) => String.fromCharCode(...b.slice(i,i+n));
+    if (b.length >= 8 && b[0] === 137 && ascii(1,3) === 'PNG' && b[4] === 13 && b[5] === 10 && b[6] === 26 && b[7] === 10) return 'image/png';
+    if (b.length >= 3 && b[0] === 255 && b[1] === 216 && b[2] === 255) return 'image/jpeg';
+    if (['GIF87a','GIF89a'].includes(ascii(0,6))) return 'image/gif';
+    if (ascii(0,4) === 'RIFF' && ascii(8,4) === 'WEBP') return 'image/webp';
+    if (ascii(0,2) === 'BM') return 'image/bmp';
+    if (ascii(4,4) === 'ftyp' && ['avif','avis'].includes(ascii(8,4))) return 'image/avif';
+    if (b.length >= 4 && b[0] === 0 && b[1] === 0 && b[2] === 1 && b[3] === 0) return 'image/x-icon';
+    return '';
+  }
+  async function rasterizeBookSvg(raw) {
+    // Allow only static geometry/text; no script, external resources, CSS, animation or foreign HTML.
+    if (typeof raw !== 'string' || raw.length > 2 * 1024 * 1024) return null;
+    const parsed = new DOMParser().parseFromString(raw, 'image/svg+xml');
+    const root = parsed.documentElement;
+    if (!root || root.namespaceURI !== BOOK_SVG_NS || root.localName !== 'svg' || parsed.querySelector('parsererror')) return null;
+    const allowed = new Set('svg g defs path rect circle ellipse line polyline polygon text tspan title desc linearGradient radialGradient stop clipPath mask pattern'.split(' '));
+    const attrs = new Set('id viewBox width height x y x1 y1 x2 y2 cx cy r rx ry d points transform fill stroke stroke-width stroke-linecap stroke-linejoin stroke-miterlimit stroke-dasharray stroke-dashoffset fill-opacity stroke-opacity opacity fill-rule clip-rule font-family font-size font-weight font-style text-anchor dominant-baseline dx dy rotate gradientUnits gradientTransform offset stop-color stop-opacity fx fy fr spreadMethod preserveAspectRatio clip-path mask patternUnits patternTransform patternContentUnits'.split(' '));
+    const d = document.implementation.createDocument(BOOK_SVG_NS, 'svg', null);
+    const work = [[root, d.documentElement]];
+    while (work.length) {
+      const [old, el] = work.pop();
+      for (const a of old.attributes) {
+        if (a.namespaceURI || !attrs.has(a.name)) continue;
+        const v = a.value;
+        if (/[\u0000-\u001f\u007f]/.test(v) || (/url\s*\(/i.test(v) && !/^url\(\s*#[\w.-]+\s*\)$/i.test(v))) continue;
+        el.setAttribute(a.name, v);
+      }
+      for (const child of old.childNodes) {
+        if (child.nodeType === 3 || child.nodeType === 4) el.append(d.createTextNode(child.nodeValue || ''));
+        else if (child.nodeType === 1 && child.namespaceURI === BOOK_SVG_NS && allowed.has(child.localName)) {
+          const e = d.createElementNS(BOOK_SVG_NS, child.localName); el.append(e); work.push([child,e]);
+        }
+      }
+    }
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(d.documentElement)], {type:'image/svg+xml'}));
+    try {
+      const image = new Image();
+      const loaded = await new Promise(resolve => { const t = setTimeout(() => resolve(false), 5000); image.onload = () => { clearTimeout(t); resolve(true); }; image.onerror = () => { clearTimeout(t); resolve(false); }; image.src = url; });
+      if (!loaded || !image.naturalWidth || !image.naturalHeight) return null;
+      const scale = Math.min(1, 4096 / Math.max(image.naturalWidth, image.naturalHeight), Math.sqrt(8000000 / (image.naturalWidth * image.naturalHeight)));
+      const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      return await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    } catch (_) { return null; } finally { URL.revokeObjectURL(url); }
+  }
+  async function safeBookImage(blob, svgHint = false) {
+    if (!(blob instanceof Blob)) return null;
+    const mime = bookRasterType(new Uint8Array(await blob.slice(0, 32).arrayBuffer()));
+    if (mime) return new Blob([blob], {type:mime});
+    if (svgHint && blob.size <= 2 * 1024 * 1024) return rasterizeBookSvg(await blob.text());
+    return null;
+  }
+  async function embeddedBookImage(ref, ep, item) {
+    if (/^data:/i.test(ref)) {
+      const comma = ref.indexOf(','); if (comma < 0) return null;
+      const header = ref.slice(0,comma), content = ref.slice(comma+1);
+      if (!/^data:image\//i.test(header)) return null;
+      const svg = /^data:image\/svg\+xml(?:;|$)/i.test(header);
+      try {
+        if (/;base64$/i.test(header)) {
+          const bin = atob(content.replace(/\s/g,'')), bytes = new Uint8Array(bin.length);
+          for (let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+          return await safeBookImage(new Blob([bytes]),svg);
+        }
+        if (svg) return await rasterizeBookSvg(decodeURIComponent(content));
+      } catch (_) {}
+      return null;
+    }
+    if (ep.isHtml) return null;
+    const path = resolvePath(item.path,ref), f = path && ep.zip.file(path);
+    if (!f) return null;
+    return safeBookImage(await f.async('blob'), /\.svg$/i.test(path));
+  }
+  function bookAnchor(prose, value) {
+    return [...prose.querySelectorAll('[data-mb-reader-anchor]')].find(el => el.getAttribute('data-mb-reader-anchor') === value) || null;
+  }
+  async function sealBookChapter(doc, ep, item, dead) {
+    // Strip the metadata-only attributes before import; convert original IDs to scoped anchor data.
+    const urls = [];
+    try {
+      for (const el of doc.body.querySelectorAll('*')) {
+        if (dead()) break;
+        const originalId = el.getAttribute('id');
+        const note = el.getAttribute('data-an');
+        const src = el.getAttribute('data-mb-reader-src');
+        const svg = el.getAttribute('data-mb-reader-svg');
+        for (const a of [...el.attributes]) if (!BOOK_ATTRS.includes(a.name) || ['id','class','epub:type'].includes(a.name)) {
+          if (a.name !== 'href' || el.localName !== 'a') el.removeAttribute(a.name);
+        }
+        if (originalId) el.setAttribute('data-mb-reader-anchor', originalId);
+        if (note === '1' || note === 'f') el.setAttribute('data-an', note);
+        if (el.localName === 'img') {
+          let image = null;
+          try { image = svg ? await rasterizeBookSvg(svg) : src ? await embeddedBookImage(src,ep,item) : null; } catch (_) {}
+          if (dead()) break;
+          if (image) { const url = URL.createObjectURL(image); urls.push(url); el.setAttribute('src',url); }
+          else if (!el.getAttribute('alt')) el.remove();
+          else el.replaceWith(doc.createTextNode(el.getAttribute('alt')));
+        }
+      }
+      return urls;
+    } catch (e) { urls.forEach(u => URL.revokeObjectURL(u)); throw e; }
+  }
   /* Numeração do índice: segue a ordem e os níveis do sumário original do EPUB.
      Se o próprio sumário já traz números ("1. ...", "Capítulo 3"), nada é acrescentado.
      Capa, sumário, prefácio, agradecimentos etc. não recebem número nem entram na contagem. */
@@ -2811,13 +3011,13 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   async function openEpub(blob) {
     const zip = await JSZip.loadAsync(blob);
     const readText = async p => { const f = zip.file(p); return f ? await f.async('string') : null; };
-    const parse = (s, t) => new DOMParser().parseFromString(s, t);
+    const parse = (s, t) => t === 'text/html' ? htmlDoc(s) : new DOMParser().parseFromString(s, t);
     const ns = (root, name) => Array.prototype.slice.call(root.getElementsByTagNameNS('*', name));
     const container = await readText('META-INF/container.xml');
     if (!container) throw new Error('Arquivo EPUB inválido.');
     const opfPath = parse(container, 'application/xml').querySelector('rootfile').getAttribute('full-path');
     const opf = parse(await readText(opfPath), 'application/xml');
-    const manifest = {};
+    const manifest = Object.create(null);
     ns(opf, 'item').forEach(i => {
       manifest[i.getAttribute('id')] = { path: resolvePath(opfPath, i.getAttribute('href')), type: i.getAttribute('media-type') || '', props: i.getAttribute('properties') || '' };
     });
@@ -2834,7 +3034,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     let cover = null;
     try {
       if (coverItem && zip.file(coverItem.path) && /^image\//.test(coverItem.type)) {
-        cover = new Blob([await zip.file(coverItem.path).async('blob')], { type: coverItem.type });
+        cover = await safeBookImage(await zip.file(coverItem.path).async('blob'), /svg/i.test(coverItem.type));
       }
     } catch (e) {}
     let toc = [];
@@ -3030,8 +3230,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     for (const item of ep.spine) {
       const f = ep.zip.file(item.path); if (!f) continue;
       const raw = await f.async('string');
-      let doc = new DOMParser().parseFromString(raw, 'application/xhtml+xml');
-      if (doc.querySelector('parsererror') || !doc.documentElement || doc.documentElement.namespaceURI !== 'http://www.w3.org/1999/xhtml') doc = new DOMParser().parseFromString(raw, 'text/html');
+      const doc = htmlDoc(raw, true);
       doc.querySelectorAll('script,style').forEach(x => x.remove());
       doc.querySelectorAll('p,div,h1,h2,h3,h4,h5,h6,li,br,td,th,tr,blockquote,section,article,dt,dd').forEach(x => x.append(doc.createTextNode(' ')));
       const body = doc.body || doc.querySelector('body') || doc.documentElement;
@@ -4106,7 +4305,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   /* ---------- favorito da AO3: recebe a fic enviada pelo bookmarklet ---------- */
   const AO3_ORIGIN = /^https:\/\/(www\.)?archiveofourown\.(org|net|gay)$/i;
   function ao3PageToFile(html, url) {
-    const src = new DOMParser().parseFromString(html, 'text/html');
+    const src = htmlDoc(html);
     const tx = (el, r) => { const x = typeof el === 'string' ? (r || src).querySelector(el) : el; return x ? x.textContent.replace(/\s+/g, ' ').trim() : ''; };
     const title = tx('.preface .title') || tx('h2.title');
     if (!title || !src.querySelector('dl.work.meta, dd.rating, #chapters')) return null;
@@ -4637,7 +4836,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     return r;
   }
   function parseAo3Html(html) {
-    const d = new DOMParser().parseFromString(html, 'text/html');
+    const d = htmlDoc(html);
     const all = sel => Array.prototype.map.call(d.querySelectorAll(sel), x => x.textContent.trim()).filter(Boolean);
     const one = sel => { const x = d.querySelector(sel); return x ? x.textContent.trim() : ''; };
     if (!d.querySelector('dl.work.meta, dd.rating, .preface .title')) return null;
@@ -5755,7 +5954,6 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   /* TXT */
   const LANG_CODE = { 'Português': 'pt', 'Inglês': 'en', 'Espanhol': 'es', 'Francês': 'fr', 'Italiano': 'it', 'Alemão': 'de', 'Japonês': 'ja', 'Coreano': 'ko', 'Chinês': 'zh', 'Russo': 'ru', 'Árabe': 'ar', 'Latim': 'la' };
   const markLang = (el, b) => { const c = LANG_CODE[b.lang]; if (c) el.setAttribute('lang', c); el.setAttribute('translate', 'yes'); return el; };
-  function htmlDoc(src) { return new DOMParser().parseFromString(src, 'text/html'); }
   /* HTML: divide em capítulos pelos títulos (AO3 usa h2.heading) e entrega ao leitor de EPUB como um "livro" em memória */
   async function openHtmlBook(blob) {
     const doc = htmlDoc(await blob.text());
@@ -5779,7 +5977,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       chunks.push('<html><body>' + w.innerHTML + '</body></html>');
     }
     if (!chunks.some(c => c.replace(/<[^>]*>/g, '').trim())) throw new Error('This HTML file has no readable text.');
-    return { pre: chunks.length > 0 && toc.length > 0 && toc[0].label === 'Preface', spine: chunks.map((c, i) => ({ path: 'c' + i })), toc: toc.length > 1 ? toc : [], zip: { file: p => ({ async: () => Promise.resolve(chunks[+p.slice(1)]) }) } };
+    return { isHtml: true, pre: chunks.length > 0 && toc.length > 0 && toc[0].label === 'Preface', spine: chunks.map((c, i) => ({ path: 'c' + i })), toc: toc.length > 1 ? toc : [], zip: { file: p => ({ async: () => Promise.resolve(chunks[+p.slice(1)]) }) } };
   }
   async function startTxt(b, blob, tok) {
     const text = await blob.text();
@@ -5845,18 +6043,18 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     const nav = h('div', { class: 'chnav' });
     const navTop = h('div', { class: 'chnav top' });
     $('#rbody').replaceChildren(navTop, prose, nav);
-    let blobUrls = [], cur = 0, ready = false;
+    let blobUrls = [], cur = 0, ready = false, loadGeneration = 0;
     const chText = new Map();
     const dead = () => tok !== state.tok;
 
     async function load(i, opts) {
       opts = opts || {};
+      const generation = ++loadGeneration, stale = () => dead() || generation !== loadGeneration;
       i = clamp(i, 0, n - 1); ready = false;
       const item = ep.spine[i];
       const raw = await ep.zip.file(item.path).async('string');
-      if (dead()) return;
-      let doc = new DOMParser().parseFromString(raw, 'application/xhtml+xml');
-      if (doc.querySelector('parsererror') || !doc.documentElement || doc.documentElement.namespaceURI !== 'http://www.w3.org/1999/xhtml') doc = new DOMParser().parseFromString(raw, 'text/html');
+      if (stale()) return;
+      const doc = htmlDoc(raw, true);
       doc.querySelectorAll('script,style,link,meta,title,iframe,object,embed,form,audio,video').forEach(x => x.remove());
       try { fixParas(doc); } catch (e) {}
       /* frases de moldura do AO3 que não fazem parte da história: somem do texto */
@@ -5914,23 +6112,9 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
           blk.setAttribute('data-an', isFoot(own) ? 'f' : '1');
         }
       });
-      doc.querySelectorAll('*').forEach(x => {
-        Array.prototype.slice.call(x.attributes).forEach(a => { if (/^on/i.test(a.name) || a.name === 'style' || a.name === 'class') x.removeAttribute(a.name); });
-      });
-      blobUrls.forEach(u => URL.revokeObjectURL(u)); blobUrls = [];
-      const imgs = Array.prototype.slice.call(doc.querySelectorAll('img,image'));
-      for (const im of imgs) {
-        const raws = im.getAttribute('src') || im.getAttribute('href') || im.getAttribute('xlink:href');
-        if (!raws || /^(data:|https?:)/i.test(raws)) { if (/^https?:/i.test(raws || '')) im.removeAttribute(im.hasAttribute('src') ? 'src' : 'href'); continue; }
-        try {
-          const f = ep.zip.file(resolvePath(item.path, raws.split('#')[0]));
-          if (f) {
-            const bl = await f.async('blob'); const u = URL.createObjectURL(bl); blobUrls.push(u);
-            if (im.tagName.toLowerCase() === 'img') im.setAttribute('src', u); else { im.setAttribute('href', u); im.removeAttribute('xlink:href'); }
-          }
-        } catch (e) {}
-      }
-      if (dead()) return;
+      const nextUrls = await sealBookChapter(doc, ep, item, stale);
+      if (stale()) { nextUrls.forEach(u => URL.revokeObjectURL(u)); return; }
+      blobUrls.forEach(u => URL.revokeObjectURL(u)); blobUrls = nextUrls;
       const body = doc.body || doc.querySelector('body') || doc.documentElement;
       prose.replaceChildren.apply(prose, Array.prototype.slice.call(body.childNodes).map(x => document.importNode(x, true)));
       markEmpty(prose);
@@ -5949,9 +6133,10 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       prose.querySelectorAll('a[href]').forEach(a => {
         const href = a.getAttribute('href');
         if (/^https?:/i.test(href)) { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener noreferrer'); return; }
+        a.setAttribute('href', '#'); // local book links are handled only by the reader
         a.addEventListener('click', ev => {
           ev.preventDefault();
-          if (href.charAt(0) === '#') { const t = prose.querySelector('[id="' + hashOf(href).replace(/"/g, '') + '"]'); if (t) jumpTo(t); return; }
+          if (href.charAt(0) === '#') { const t = bookAnchor(prose, hashOf(href)); if (t) jumpTo(t); return; }
           if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return;
           const idx = ep.spine.findIndex(s => s.path === resolvePath(item.path, href.split('#')[0]));
           if (idx >= 0) load(idx, { hash: hashOf(href) });
@@ -5967,16 +6152,16 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       navTop.replaceChildren(h('div', { class: 'seg3' }, prevB(), h('span', { class: 'mid', 'aria-label': label }, (i < off ? 'Preface' : chNo(i) + ' / ' + tn)), nextB()));
       window.scrollTo(0, 0);
       const apply = () => {
-        if (pagesMode()) { pgLayout(opts.ratio || 0); if (opts.hash) { const t = prose.querySelector('[id="' + opts.hash.replace(/"/g, '') + '"]'); if (t) pgGoEl(t); } return; }
-        if (opts.hash) { const t = prose.querySelector('[id="' + opts.hash.replace(/"/g, '') + '"]'); if (t) t.scrollIntoView(); }
+        if (pagesMode()) { pgLayout(opts.ratio || 0); if (opts.hash) { const t = bookAnchor(prose, opts.hash); if (t) pgGoEl(t); } return; }
+        if (opts.hash) { const t = bookAnchor(prose, opts.hash); if (t) t.scrollIntoView(); }
         else if (opts.ratio) scrollTo(0, opts.ratio * (document.documentElement.scrollHeight - innerHeight));
       };
       apply();
       if (pagesMode() ? PGS.pages <= 1 : document.documentElement.scrollHeight <= innerHeight + 6) markRead(i);
       const info = chInfo(i);
       setProgress(b, (i + (opts.ratio || 0)) / n, { ch: i, r: opts.ratio || 0 }, info);
-      if (opts.ratio || opts.hash) setTimeout(() => { if (!dead()) apply(); }, 350);
-      setTimeout(() => { if (!dead()) ready = true; }, opts.ratio || opts.hash ? 600 : 100);
+      if (opts.ratio || opts.hash) setTimeout(() => { if (!stale()) apply(); }, 350);
+      setTimeout(() => { if (!stale()) ready = true; }, opts.ratio || opts.hash ? 600 : 100);
       const open = $('.sheet'); if (open) renderToc();
     }
     const onScroll = raf(() => {
@@ -6015,8 +6200,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
           if (!chText.has(i)) {
             try {
               const raw = await ep.zip.file(ep.spine[i].path).async('string');
-              let d = new DOMParser().parseFromString(raw, 'application/xhtml+xml');
-              if (d.querySelector('parsererror')) d = new DOMParser().parseFromString(raw, 'text/html');
+              const d = htmlDoc(raw, true);
               d.querySelectorAll('script,style').forEach(x => x.remove());
               chText.set(i, { i: i, label: i < off ? 'Preface' : 'Chapter ' + chNo(i), text: ((d.body || d.documentElement).textContent || '').replace(/\s+/g, ' ').trim() });
             } catch (e) { chText.set(i, { i: i, label: i < off ? 'Preface' : 'Chapter ' + chNo(i), text: '' }); }
