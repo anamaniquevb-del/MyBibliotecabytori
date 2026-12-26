@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset=utf8><link rel="icon" type="image/png" href="/favicon-96x96.png?v=4" sizes="96x96" /><link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4" /><link rel="shortcut icon" href="/favicon.ico?v=4" /><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=4" /><meta name="apple-mobile-web-app-title" content="MyBiblioteca" /><link rel="manifest" href="/site.webmanifest?v=4" /><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}
+<!doctype html><html lang="en"><head><meta charset=utf8><link rel="icon" type="image/png" href="/favicon-browser.png?v=1" sizes="96x96" /><link rel="shortcut icon" type="image/png" href="/favicon-browser.png?v=1" /><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=4" /><meta name="apple-mobile-web-app-title" content="MyBiblioteca" /><link rel="manifest" href="/site.webmanifest?v=4" /><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}
 /* Keep mobile library controls on one line; fit the count to available space. */
 @media (max-width: 599px) {
   body.vbar.nar #row2 { flex-wrap: nowrap; gap: 8px; }
@@ -11,7 +11,13 @@
 
 
 <meta name="apple-mobile-web-app-title" content="My Biblioteca">
-<meta name="claude:viewport-fit-sides" content="cover"></head><body>
+<meta name="claude:viewport-fit-sides" content="cover"><style>
+.record-card .record-title{font-family:var(--font-read);font-size:18px;color:var(--accent);font-weight:700;overflow-wrap:anywhere}
+.record-card .record-hint{margin:6px 0;line-height:1.5}
+.record-card .record-id{overflow-wrap:anywhere;user-select:text}
+.record-card .record-actions{margin-top:8px;flex-wrap:wrap}
+#grid .record-card{min-width:0;align-self:start;box-sizing:border-box;grid-column:1/-1}
+</style></head><body>
 <style>
 /* Layout: estante em grade (2 colunas no celular) que abre uma tela de leitura de coluna única. */
 /* Números alinhados (a Georgia usa números "antigos", que sobem e descem da linha): só os dígitos vêm de uma fonte com números alinhados */
@@ -2016,7 +2022,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     return e;
   }
   const fmtSize = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-  const norm = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const rid = () => Math.random().toString(36).slice(2, 10);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -3089,7 +3095,23 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   }
 
   /* ---------- biblioteca ---------- */
-  function hueOf(str) { let n = 0; for (let i = 0; i < str.length; i++) n = (n * 31 + str.charCodeAt(i)) % 360; return n; }
+  // Display metadata only: never write a guessed title, size or type to the record.
+  const bookNameField = value => typeof value === 'string' ? value.trim() : '';
+  function bookDisplayTitle(b) {
+    const title = bookNameField(b.title);
+    if (title) return title;
+    const name = bookNameField(b.fileName);
+    return name.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').trim() || name;
+  }
+  const bookTitle = b => bookDisplayTitle(b) || 'Incomplete book record';
+  function bookDisplayType(b) {
+    const explicit = bookNameField(b.type).toLowerCase();
+    if (['pdf','epub','html','txt'].includes(explicit)) return explicit;
+    if (explicit === 'htm') return 'html';
+    const ext = (bookNameField(b.fileName).match(/\.(pdf|epub|html?|txt)$/i) || [])[1];
+    return ext ? (ext.toLowerCase() === 'htm' ? 'html' : ext.toLowerCase()) : '';
+  }
+  function hueOf(str) { str = String(str == null ? '' : str); let n = 0; for (let i = 0; i < str.length; i++) n = (n * 31 + str.charCodeAt(i)) % 360; return n; }
   const isDone = b => b.finished === undefined ? (b.progress || 0) >= 0.98 : !!b.finished;
   /* Status da leitura: automático pelo progresso; "Em pausa" e "Abandonado" são marcados à mão (rsMan). */
   const BOOK_COLORS = { 'Completo': '#1565C0', 'Incompleto': '#B7791F', 'Abandonado': '#8E2B2B' };
@@ -3322,7 +3344,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   const saveShow = () => { Store.putRaw('__exibir', Object.assign({}, state.show)).catch(() => {}); };
   const savePrefs = () => { Store.putRaw('__prefs', JSON.parse(JSON.stringify(state.prefs))).catch(() => {}); };
   const fieldOrder = () => { const o = (state.prefs.order || []).filter(k => ORDER_DEF.indexOf(k) >= 0); ORDER_DEF.forEach(k => { if (o.indexOf(k) < 0) o.push(k); }); return o; };
-  const coverHue = b => typeof b.coverHue === 'number' ? b.coverHue : hueOf(b.title);
+  const coverHue = b => typeof b.coverHue === 'number' && Number.isFinite(b.coverHue) ? b.coverHue : hueOf(bookTitle(b));
   const isToRead = b => readStatus(b) === 'Ler';
   const progText = b => {
     if (isDone(b)) return 'Concluído';
@@ -3355,13 +3377,13 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   const rnd = id => { let hh = rndSeed; for (let i = 0; i < id.length; i++) hh = (hh * 31 + id.charCodeAt(i)) >>> 0; hh ^= hh << 13; hh >>>= 0; hh ^= hh >> 17; hh ^= hh << 5; return hh >>> 0; };
   const SORTS = {
     recent: (x, y) => (y.lastOpened || 0) - (x.lastOpened || 0) || y.added - x.added,
-    title: (x, y) => (x.title || '').localeCompare(y.title || '', 'en', { numeric: true }),
+    title: (x, y) => bookTitle(x).localeCompare(bookTitle(y), 'en', { numeric: true }),
     added: (x, y) => y.added - x.added,
     progress: (x, y) => (isDone(y) ? 1 : y.progress || 0) - (isDone(x) ? 1 : x.progress || 0) || (y.lastOpened || 0) - (x.lastOpened || 0),
     longest: (x, y) => (y.words == null ? -1 : y.words) - (x.words == null ? -1 : x.words),
     shortest: (x, y) => (x.words == null ? 1e12 : x.words) - (y.words == null ? 1e12 : y.words),
     random: (x, y) => rnd(x.id) - rnd(y.id),
-    author: (x, y) => (x.author || '~').localeCompare(y.author || '~', 'en') || (x.title || '').localeCompare(y.title || '', 'en')
+    author: (x, y) => (bookNameField(x.author) || '~').localeCompare(bookNameField(y.author) || '~', 'en') || bookTitle(x).localeCompare(bookTitle(y), 'en')
   };
   const uniqSorted = a => Array.from(new Set(a)).sort((x, y) => x.localeCompare(y, 'en'));
   const openBookUi = b => { state.pushed = true; try { location.hash = 'livro-' + b.id; } catch (e) {} openBook(b.id); };
@@ -3377,13 +3399,13 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   function coverEl(b, mini) {
     const cover = h('div', { class: 'cover' + (mini ? ' mini' : ''), style: '--h:' + coverHue(b) });
     if (!mini) { const ck = h('span', { class: 'selck', 'aria-hidden': 'true' }); ck.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'; cover.append(ck); }
-    if (b.cover) {
+    if (b.cover instanceof Blob) {
       const u = URL.createObjectURL(b.cover); state.coverUrls.push(u);
       const im = h('img', { src: u, alt: '' });
       const cc = b.coverCrop; if (cc && !mini) { im.style.setProperty('--ox', cc.x + '%'); im.style.setProperty('--oy', cc.y + '%'); im.style.objectPosition = cc.x + '% ' + cc.y + '%'; im.style.transform = 'scale(' + cc.z + ')'; }
       cover.append(im);
     } else {
-      cover.append(h('div', {}, h('span', { class: 'ct' }, b.title), b.author ? h('span', { class: 'ca' }, b.author) : null), h('span', { class: 'cbadge' }, b.type.toUpperCase()));
+      cover.append(h('div', {}, h('span', { class: 'ct' }, bookTitle(b)), b.author ? h('span', { class: 'ca' }, b.author) : null), h('span', { class: 'cbadge' }, bookDisplayType(b).toUpperCase() || '—'));
     }
     const rs = b.bookStatus, col = rs && state.prefs.stripe && state.prefs.bcolors[rs];
     if (col && !mini) { cover.dataset.st = rs; cover.style.setProperty('--stc', col); }
@@ -3499,7 +3521,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     });
     return btn;
   }
-  const rateShort = r => { const x = norm(r || ''); if (!x) return ''; if (/geral|general/.test(x)) return 'G'; if (/adolesc|teen/.test(x)) return 'T'; if (/madur|mature/.test(x)) return 'M'; if (/expl/.test(x)) return 'E'; return r.trim().charAt(0).toUpperCase(); };
+  const rateShort = r => { const x = norm(r || ''); if (!x) return ''; if (/geral|general/.test(x)) return 'G'; if (/adolesc|teen/.test(x)) return 'T'; if (/madur|mature/.test(x)) return 'M'; if (/expl/.test(x)) return 'E'; return String(r).trim().charAt(0).toUpperCase(); };
   const dl = (arr, bold, key) => arr.map((t, i) => [i ? ', ' : null, h('span', Object.assign({ class: 'dl' + (bold ? ' bd' : '') + (key && flHas(state.fl[key], key, t) ? ' on' : '') },
     key ? { 'data-k': key, role: 'button', title: 'Filtrar por “' + t + '”', onclick: e => { if (state.selMode) return; e.stopPropagation(); e.preventDefault(); flToggle(key, t); } } : {}), t)]);
   const searchBy = (e, txt) => { if (state.selMode) return; e.stopPropagation(); e.preventDefault(); state.q = state.q === txt ? '' : txt; const qi = $('#q'); if (qi) qi.value = state.q; renderLibrary(); };
@@ -3530,7 +3552,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     const dt = b.statusDate || '';
     const head = h('div', { class: 'det-h' }, bx,
       h('div', { class: 'det-t' },
-        h('div', { class: 'det-tt' }, h('span', { class: 't' }, b.title), b.author ? [' ', h('span', { class: 'a' }, 'por ', h('b', { 'data-k': 'q', role: 'button', title: 'Buscar “' + b.author + '”', onclick: e => searchBy(e, b.author) }, b.author))] : null),
+        h('div', { class: 'det-tt' }, h('span', { class: 't' }, bookTitle(b)), b.author ? [' ', h('span', { class: 'a' }, 'por ', h('b', { 'data-k': 'q', role: 'button', title: 'Buscar “' + b.author + '”', onclick: e => searchBy(e, b.author) }, b.author))] : null),
         fds.length ? h('div', { class: 'det-fd' }, dl(fds, false, 'fandom')) : null),
       dt ? h('span', { class: 'det-dt', title: b.bookStatus === 'Completo' ? 'Concluído em' : 'Última atualização' }, dt) : null);
     const warns = warnList(b), ships = splitList(b.ships), chars = splitList(b.warn), tgs = splitList(b.tags);
@@ -3544,7 +3566,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     else if (b.bookStatus === 'Incompleto') chap = chm ? chm[1] + '/' + chm[2] : (b.chTotal ? b.chTotal + '/?' : '');
     else chap = b.chapters || (b.chTotal ? String(b.chTotal) : '');
     if (chap) ft.push(h('span', {}, 'Capítulos: ', h('b', {}, chap)));
-    if (b.type) ft.push(h('span', {}, 'Formato: ', h('b', {}, String(b.type).toUpperCase())));
+    if (bookDisplayType(b)) ft.push(h('span', {}, 'Formato: ', h('b', {}, bookDisplayType(b).toUpperCase())));
     const inner = [head,
       warns.length ? h('div', { class: 'det-ln' }, dl(warns, true, 'warn')) : null,
       grp.length ? h('div', { class: 'det-ln' }, grp.map((g, i) => [i ? ', ' : null, g])) : null,
@@ -3645,7 +3667,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         (() => { const d = h('button', { type: 'button', class: 'bdp-ic dots', title: 'Mais ações', 'aria-label': 'Mais ações', 'aria-haspopup': 'menu' }); d.innerHTML = BDI.dots; d.addEventListener('click', e => { e.stopPropagation(); closePop(); cardMenu(b, d); }); d.addEventListener('pointerdown', e => e.stopPropagation()); return d; })(),
         (() => { const x = h('button', { type: 'button', class: 'bdp-ic', title: 'Fechar', 'aria-label': 'Fechar', onclick: closeDetail }); x.innerHTML = BDI.x; return x; })()),
       h('div', { class: 'bdp-hd' }, h('div', { class: 'bdp-cv nottl' }, coverEl(b, true)), h('div', { class: 'bdp-hx' },
-        h('h2', { class: 'bdp-ti' }, b.title),
+        h('h2', { class: 'bdp-ti' }, bookTitle(b)),
         b.author ? h('div', { class: 'bdp-au' }, 'por ', b.author) : null,
         pct > 0 || done ? h('div', { class: 'bdp-hp' }, h('span', { class: 'bar' }, h('i', { style: 'width:' + (done ? 100 : pct) + '%' })), h('b', {}, (done ? 100 : pct) + '%')) : null)),
       src ? (() => { const a = h('a', { class: 'bdp-src', href: b.source, target: '_blank', rel: 'noopener noreferrer' }, ' ' + b.source.replace(/^https?:\/\/(www\.)?/i, '')); a.insertAdjacentHTML('afterbegin', BDI.folder); return a; })() : null,
@@ -3679,9 +3701,14 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   }
   { const _rl = renderLibrary; renderLibrary = function () { const r = _rl.apply(this, arguments); if (bdp) { const nb = state.books.find(x => x.id === bdpId); if (!nb || nb.trashed || nb.archived !== (state.books.find(x => x.id === bdpId) || {}).archived) closeDetail(); else if (!bdp.querySelector('.bdp-pop') && true) openDetail(nb, true); } return r; }; }
   function buildCard(b) {
+    if (!bookDisplayTitle(b)) return buildRecordCard(b, true);
+    try { return buildNormalCard(b); }
+    catch (_) { console.warn('A book card could not be fully rendered.'); return buildRecordCard(b, false); }
+  }
+  function buildNormalCard(b) {
     if (state.prefs.view === 'detail') return buildDetailCard(b);
     const open = h('button', { class: 'open', type: 'button', 'aria-label': 'Abrir ' + b.title, onclick: () => { if (state.selMode) toggleSel(b); else openBookUi(b); } },
-      coverEl(b), h('span', { class: 'ctext' }, h('span', { class: 'ttl' }, b.title), cardParts(b),
+      coverEl(b), h('span', { class: 'ctext' }, h('span', { class: 'ttl' }, bookTitle(b)), cardParts(b),
         Sync.active && b.size > Sync.LIMIT ? h('span', { class: 'meta' }, 'Só neste aparelho (acima de 50 MB)') : null));
     attachLongPress(open, () => { if (!state.selMode) infoBook(b); });
     return h('article', { class: 'card' + (state.sel.has(b.id) ? ' sel' : ''), 'data-id': b.id }, open);
@@ -3741,6 +3768,25 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         h('div', { class: 'pgrow' }, 'Mostrar', sel, 'livros por página'));
     } else { bot.hidden = true; bot.replaceChildren(); }
   }
+  // Keep incomplete records visible for inspection. Do not silently remove them,
+  // guess a file, or change their stored metadata.
+  function buildRecordCard(b, missingTitle = !bookDisplayTitle(b)) {
+    const id = String(b.id || 'Unknown');
+    const hint = missingTitle
+      ? 'This record has neither a title nor a file name. It may be incomplete. No data has been deleted.'
+      : 'Some book information could not be displayed. The original record has been preserved.';
+    const copyId = async () => {
+      try { await navigator.clipboard.writeText(id); toast('ID copied.'); }
+      catch (_) { toast('Record ID: ' + id, 7000); }
+    };
+    return h('article', { class: 'card det record-card' + (state.sel.has(b.id) ? ' sel' : ''), 'data-id': id },
+      h('div', { class: 'record-title' }, bookTitle(b)),
+      h('p', { class: 'meta record-hint' }, hint),
+      h('div', { class: 'meta record-id' }, 'ID: ', h('code', {}, id)),
+      h('div', { class: 'row record-actions' },
+        h('button', { class: 'btn', type: 'button', onclick: copyId }, 'Copy ID'),
+        h('button', { class: 'btn', type: 'button', onclick: () => { if (state.selMode) toggleSel(b); else openBookUi(b); } }, state.selMode ? 'Select' : 'Check file')));
+  }
   function renderChips() {
     const box = $('#fchips'); if (!box) return;
     const items = [];
@@ -3783,7 +3829,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     const list = filterSnapshot.list;
     list.sort(state.fsr && curSort() === 'recent' ? (x, y) => (serNo(x, state.fsr) || 1e9) - (serNo(y, state.fsr) || 1e9) : SORTS[curSort()] || SORTS.recent);
     state.visible = list.map(b => b.id);
-    const total = live.reduce((s, b) => s + b.size, 0);
+    const total = live.reduce((s, b) => s + (Number.isFinite(b.size) && b.size >= 0 ? b.size : 0), 0);
     $('#count').textContent = live.length
       ? active.length + (active.length === 1 ? ' livro' : ' livros') + (archived.length ? ' · ' + archived.length + (archived.length === 1 ? ' arquivado' : ' arquivados') : '') + ' · ' + fmtSize(total)
       : 'Sua estante está vazia';
@@ -3808,7 +3854,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
           h('button', { class: 'contx', type: 'button', 'aria-label': 'Fechar', title: 'Fechar', onclick: stop(() => { state.contHide = { id: top.id, t: top.lastOpened || 0 }; renderLibrary(); }) }, '✕'));
         cont.hidden = false; cont.classList.toggle('multi', reads.length > 1);
         cont.append(h('div', { class: 'contcov' }, coverEl(last, true)),
-          h('div', { class: 'conttxt' }, h('span', { class: 'k' }, 'Continuar lendo'), h('span', { class: 'n' }, last.title),
+          h('div', { class: 'conttxt' }, h('span', { class: 'k' }, 'Continuar lendo'), h('span', { class: 'n' }, bookTitle(last)),
             h('span', { class: 'meta' }, progText(last)),
             h('span', { class: 'prog' }, h('i', { style: 'width:' + Math.round((last.progress || 0) * 100) + '%' }))), ctl);
         cont.setAttribute('role', 'button'); cont.tabIndex = 0; cont.setAttribute('aria-label', 'Continuar lendo ' + last.title);
@@ -3871,9 +3917,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         catch (_) {
           // No library data is changed; still let the book be opened if its optional metadata is malformed.
           console.warn('A book card could not be fully rendered.');
-          card = h('article', { class: 'card', 'data-id': b.id },
-            h('button', { class: 'open', type: 'button', onclick: () => { if (state.selMode) toggleSel(b); else openBookUi(b); } },
-              h('span', { class: 'ctext' }, h('span', { class: 'ttl' }, String(b.title || 'Untitled')))));
+          card = buildRecordCard(b);
         }
         grid.append(card);
       });
@@ -3894,7 +3938,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   const flText = (v, fallback) => typeof v === 'string' && v.trim() ? v.trim() : fallback;
   const flVals = (b, k) => {
     switch (k) {
-      case 'status': return [readStatus(b) || 'Não definido'];
+      case 'status': return [flText(readStatus(b), 'Não definido')];
       case 'shelf': { const l = splitList(b.shelves); return l.length ? l : ['Sem lista']; }
       case 'rating': return [flText(b.rating, 'Sem classificação')];
       case 'warn': { const l = warnList(b).filter(v => typeof v === 'string' && v.trim()).map(v => v.trim()); return l.length ? l : ['Não informado']; }
@@ -3924,7 +3968,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     const q = norm(state.q.trim());
     const tabOk = { all: () => true, toread: isToRead, reading: isReading, stats: () => true, series: b => serAll(b).length > 0, lists: b => splitList(b.shelves).length > 0, done: isFinished, archived: () => true }[state.tab] || (() => true);
     return books.filter(b => !b.trashed && (state.tab === 'archived' ? !!b.archived : !b.archived) && tabOk(b) &&
-      (!q || norm([b.title, b.subtitle, b.author, fandomValues(b).join(' '), serAll(b).map(x => x.n).join(' '), b.shelves, b.ships, b.cat, b.tags, b.warn, warnList(b).join(' '), b.lang, b.desc].join(' ')).includes(q)) &&
+      (!q || norm([bookDisplayTitle(b), b.subtitle, b.author, fandomValues(b).join(' '), serAll(b).map(x => x.n).join(' '), b.shelves, b.ships, b.cat, b.tags, b.warn, warnList(b).join(' '), b.lang, b.desc].join(' ')).includes(q)) &&
       (!state.fsr || serAll(b).some(x => x.n === state.fsr)));
   };
   const clearAllFilters = () => { state.q = ''; state.fl = {}; state.fx = {}; state.fcont = false; state.fsr = ''; const q = $('#q'); if (q) q.value = ''; renderLibrary(); };
@@ -5880,7 +5924,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         .catch(() => { wd.textContent = 'Não informado'; });
     }
     const dlg = h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Informações do livro' },
-      h('h2', {}, b.title),
+      h('h2', {}, bookTitle(b)),
       b.subtitle ? h('p', { class: 'subt' }, b.subtitle) : null,
       h('dl', { class: 'info' },
         row('Autor', b.author),
@@ -5898,7 +5942,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         row('Quantidade de palavras', wd),
         row('Tags', chips(b.tags, 'tg', true)),
         row('Descrição', b.desc),
-        row('Arquivo', b.type.toUpperCase() + ' · ' + fmtSize(b.size)),
+        row('Arquivo', (bookDisplayType(b).toUpperCase() || 'Unknown format') + (Number.isFinite(b.size) ? ' · ' + fmtSize(b.size) : '')),
         row('Leitura', done ? 'Concluído' + (b.finishedAt ? ' em ' + new Date(b.finishedAt).toLocaleDateString('en-US') : '') : progText(b)),
         row('Fonte', /^https?:\/\//i.test(b.source || '') ? h('a', { class: 'lnk', href: b.source, target: '_blank', rel: 'noopener noreferrer' }, b.source) : null)),
       h('div', { class: 'row' },
@@ -5911,7 +5955,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   function editBook(b) {
     let cover = b.cover || null, prevUrl = null, est = !!b.wordsEst, stop = false, counting = false;
     const mkIn = (id, val, max) => h('input', { class: 'fld', id: id, type: 'text', value: val || '', autocomplete: 'off' });
-    const title = mkIn('eTitle', b.title, 200);
+    const title = mkIn('eTitle', bookDisplayTitle(b), 200);
     const sub = mkIn('eSub', b.subtitle, 300);
     const author = mkIn('eAuthor', b.author, 200);
     const fandom = mkIn('eFandom', b.fandom, 300);
@@ -6300,11 +6344,11 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     const tok = ++state.tok;
     if (!$('#reader').hidden === false) state.libY = scrollY;
     $('#lib').hidden = true; $('#reader').hidden = false; document.body.classList.add('reading');
-    $('#rTitle').textContent = b.title; $('#rInfo').textContent = 'Opening…'; $('#rProg').style.width = ((b.progress || 0) * 100) + '%';
+    $('#rTitle').textContent = bookTitle(b); $('#rInfo').textContent = 'Opening…'; $('#rProg').style.width = ((b.progress || 0) * 100) + '%';
     $('#tocBtn').hidden = true;
     $('#rbody').replaceChildren(h('div', { class: 'msg' }, 'Loading the book…'));
     window.scrollTo(0, 0);
-    document.title = b.title + ' – My Biblioteca';
+    document.title = bookTitle(b) + ' – My Biblioteca';
     try {
       let blob = await Store.getFile(id);
       if (tok !== state.tok) return;
@@ -6313,10 +6357,11 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         try { blob = await Sync.pull(b); } catch (e) { throw new Error('Couldn\'t download the book from the cloud. Check your connection and try again.'); }
         if (tok !== state.tok) return;
       }
-      if (!blob) throw new Error('This book\'s file wasn\'t found on this device. Remove it and add it again.');
-      if (b.type === 'pdf') state.cur = await startPdf(b, blob, tok);
-      else if (b.type === 'epub') state.cur = await startEpub(b, blob, tok);
-      else if (b.type === 'html') state.cur = await startEpub(b, blob, tok);
+      if (!blob) throw new Error('No file was found on this device or in the cloud for this record. Its data has been preserved.');
+      const format = bookDisplayType(b);
+      if (!format) throw new Error('The file format is missing from this record. Its data has been preserved.');
+      if (format === 'pdf') state.cur = await startPdf(b, blob, tok);
+      else if (format === 'epub' || format === 'html') state.cur = await startEpub(b, blob, tok);
       else state.cur = await startTxt(b, blob, tok);
     } catch (e) {
       if (tok === state.tok) {
@@ -6413,7 +6458,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         if (b.trashed || b.chTotal || b._chErr || (b.type !== 'epub' && b.type !== 'html')) continue;
         try {
           const blob = await Store.getFile(b.id); if (!blob) continue;
-          const ep = b.type === 'html' ? await openHtmlBook(blob) : await openEpub(blob);
+          const ep = bookDisplayType(b) === 'html' ? await openHtmlBook(blob) : await openEpub(blob);
           const off = ep.pre ? 1 : 0; b.chTotal = ep.spine.length - off; b.chOff = off;
           await Store.putBook(b); changed = true;
         } catch (e) { b._chErr = true; }
@@ -6425,7 +6470,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   setTimeout(fillChapterCounts, 4000); setInterval(fillChapterCounts, 30000);
   /* EPUB */
   async function startEpub(b, blob, tok) {
-    const ep = b.type === 'html' ? await openHtmlBook(blob) : await openEpub(blob);
+    const ep = bookDisplayType(b) === 'html' ? await openHtmlBook(blob) : await openEpub(blob);
     if (tok !== state.tok) return null;
     const n = ep.spine.length;
     const off = ep.pre ? 1 : 0, tn = n - off; b.chTotal = tn; b.chOff = off;
