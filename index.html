@@ -679,6 +679,20 @@ body.reading[data-rt="black"] { --read-bg: #000; --read-fg: #D4D4D4; --bg: #000;
 .mrow { width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 1.1rem; font-family: var(--font-read); text-align: left; cursor: pointer; }
 .mrow + .mrow, .mgrp > .mrow + .acc-b, .mgrp > .acc-b + .mrow { border-top: 1px solid var(--line); }
 .mrow .ic { flex: none; display: inline-flex; color: var(--accent); }
+.admin-nav-icon { flex: none; color: var(--accent); stroke: var(--accent); }
+.menu-dialog-head { display: flex; align-items: center; gap: 10px; flex-shrink: 0; min-width: 0; }
+.menu-dialog-head h2 { flex: 1; min-width: 0; margin: 0; }
+.btn.menu-dialog-back { flex: 0 0 40px; width: 40px; height: 40px; min-width: 40px; min-height: 40px; padding: 0; color: var(--accent); }
+.menu-dialog-back svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.menu-dialog-footer { flex-shrink: 0; }
+.account-dialog-footer { margin-top: 14px; }
+.admin-nav-btn { margin-top: 10px; }
+.admin-nav-list { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+.admin-nav-list .admin-nav-btn { margin-top: 0; }
+.aa-tabs.account-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 4px 0 12px; }
+.account-tabs button { min-width: 0; min-height: 46px; height: auto; padding: 6px; line-height: 1.2; }
+.account-tabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.admin-nav-chevron { flex: none; color: var(--muted); }
 .mrow .ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .mrow .lb { flex: 1; min-width: 0; }
 .mrow .sb { flex: none; max-width: 48%; text-align: right; color: var(--muted); font-size: 0.95rem; }
@@ -4029,10 +4043,10 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     });
     const empty = armBtn(h('button', { class: 'btn', type: 'button' }), 'Esvaziar lixeira', 'Apagar tudo?', async () => { for (const b of items) await purgeBook(b); renderLibrary(); trashDialog(); });
     $('#sheetHost').replaceChildren(h('div', { class: 'sheet-bg', onclick: closeSheet }),
-      h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Lixeira' }, h('h2', {}, 'Lixeira'),
+      h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Trash' }, menuDialogHeader('Trash', moreDialog),
         h('p', { class: 'cdesc' }, 'Os livros removidos ficam aqui por ' + TRASH_DAYS + ' dias e depois são apagados de vez.'),
         rows.length ? h('div', { class: 'trashlist' }, rows) : h('p', { class: 'cdesc' }, 'A lixeira está vazia.'),
-        h('div', { class: 'mfoot' }, rows.length ? empty : null, h('button', { class: 'btn primary', type: 'button', onclick: closeSheet }, 'Fechar'))));
+        h('div', { class: 'mfoot' }, rows.length ? empty : null, menuDialogClose())));
   }
   const MI = {
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',
@@ -4042,6 +4056,21 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     fields: '<path d="M5 8h14M5 12h10M5 16h14"/>', strip: '<path d="M8 5v14M12 5v14M16 5v14"/>', drop: '<path d="M12 4c3 4 6 6.5 6 10a6 6 0 0 1-12 0c0-3.5 3-6 6-10z"/>', layout: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16"/>', group: '<path d="M4 7h6v4H4zM14 7h6v4h-6zM4 15h6v4H4zM14 15h6v4h-6z"/>'
   };
   const mIc = (k, cls) => { const e = h('span', { class: cls || 'ic', 'aria-hidden': 'true' }); e.innerHTML = '<svg viewBox="0 0 24 24">' + MI[k] + '</svg>'; return e; };
+  // Shared navigation for Menu dialogs. The root Menu retains its existing Close.
+  function menuDialogBack(back) {
+    const button = h('button', { class: 'btn menu-dialog-back', type: 'button', 'aria-label': 'Back', title: 'Back', onclick: back });
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7"/></svg>';
+    return button;
+  }
+  function menuDialogHeader(title, back) {
+    return h('div', { class: 'menu-dialog-head' }, h('h2', {}, title), menuDialogBack(back));
+  }
+  function menuDialogClose(primary = true) {
+    return h('button', { class: primary ? 'btn primary' : 'btn', type: 'button', onclick: closeSheet }, 'Close');
+  }
+  function menuDialogFooter(extraClass = '') {
+    return h('div', { class: 'row menu-dialog-footer' + (extraClass ? ' ' + extraClass : '') }, menuDialogClose());
+  }
   function moreDialog() {
     const nTrash = state.books.filter(b => b.trashed).length;
     const item = (ic, label, fn, nochev) => h('button', { class: 'mrow', type: 'button', onclick: () => { closeSheet(); fn(); } }, ic ? mIc(ic) : null, h('span', { class: 'lb' }, label), nochev ? null : mIc('chev', 'ch'));
@@ -4049,7 +4078,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Menu' }, h('h2', {}, 'Menu'),
         h('div', { class: 'mh' }, 'Conta'), h('div', { class: 'mgrp' }, item('user', SB.on ? SB.user : 'Entrar na conta', accountDialog)),
         h('div', { class: 'mh' }, 'Sua biblioteca'), h('div', { class: 'mgrp' }, item('lists', 'Minhas listas', listsDialog)),
-        h('div', { class: 'mh' }, 'Ferramentas'), h('div', { class: 'mgrp' }, item('trash', 'Lixeira' + (nTrash ? ' (' + nTrash + ')' : ''), trashDialog), item('down', 'Salvar fics da AO3', ao3SetupDialog)),
+        h('div', { class: 'mh' }, 'Ferramentas'), h('div', { class: 'mgrp' }, item('trash', 'Trash' + (nTrash ? ' (' + nTrash + ')' : ''), trashDialog), item('down', 'Salvar fics da AO3', ao3SetupDialog)),
         h('div', { class: 'mh' }, 'Backup'), h('div', { class: 'mgrp' }, item('up', 'Exportar backup da biblioteca', exportBackup, 1), item('down', 'Importar backup', () => $('#backupFile').click(), 1)),
         h('div', { class: 'mfoot' }, h('button', { class: 'btn primary', type: 'button', onclick: closeSheet }, 'Fechar'))));
   }
@@ -4135,7 +4164,8 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
           h('div', { class: 'mfoot', style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px' },
             h('button', { class: 'btn primary', type: 'button', onclick: async e => { e.target.textContent = 'Aguarde…'; await Sync.poll(); draw(); } }, 'Sincronizar agora'),
             h('button', { class: 'btn', type: 'button', onclick: async e => { if (!confirm('Sign out?\n\nYour synced library will remain stored in the cloud. Your personal library will no longer be visible until you sign in again. Unsynced data will remain in your local account storage.')) return; e.target.disabled = true; SB.signOut(); } }, 'Sair')),
-          SB.admin ? adminNavButton('shield','Administration',administrationDialog) : null);
+          SB.admin ? adminNavButton('shield','Administration',administrationDialog) : null,
+          menuDialogFooter('account-dialog-footer'));
         return;
       }
       const create = mode === 'new';
@@ -4153,31 +4183,31 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       };
       go.onclick = run; (c || p).addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
       put(
-        h('div', { style: 'display:flex;gap:6px;margin:4px 0 12px' },
-          h('button', { class: 'btn' + (create ? '' : ' primary'), style: 'flex:1', type: 'button', onclick: () => draw('in') }, 'Entrar'),
-          h('button', { class: 'btn' + (create ? ' primary' : ''), style: 'flex:1', type: 'button', onclick: () => draw('new') }, 'Criar conta')),
+        h('div', { class: 'aa-tabs account-tabs', role: 'group', 'aria-label': 'Account mode' },
+          h('button', { type: 'button', 'aria-pressed': String(!create), onclick: () => { if (create) draw('in'); } }, 'Sign in'),
+          h('button', { type: 'button', 'aria-pressed': String(create), onclick: () => { if (!create) draw('new'); } }, 'Create account')),
         u, p, c, msg,
         create ? h('p', { class: 'cdesc' }, 'Você precisa de um código de convite, de uso único. Não há recuperação de senha. Anote a sua.') : null,
-        h('div', { class: 'mfoot' }, go, h('button', { class: 'btn', type: 'button', onclick: closeSheet }, 'Fechar')));
+        h('div', { class: 'mfoot' }, go, menuDialogClose(false)));
     };
     draw('in');
     $('#sheetHost').replaceChildren(h('div', { class: 'sheet-bg', onclick: closeSheet }),
-      h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Conta' }, h('h2', {}, 'Conta'),
+      h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Account' }, menuDialogHeader('Account', moreDialog),
         h('p', { class: 'cdesc' }, 'Seus livros ficam salvos na sua conta e aparecem em todos os aparelhos em que você entrar.'), body));
   }
 
   function adminNavButton(kind, label, fn) {
     const paths = {shield:'M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z',ticket:'M4 5h16v4a3 3 0 0 0 0 6v4H4v-4a3 3 0 0 0 0-6z',users:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M22 21v-2a4 4 0 0 0-3-4 M16 3a4 4 0 0 1 0 8'};
     const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
-    for (const [k,v] of Object.entries({viewBox:'0 0 24 24',width:'20',height:'20',fill:'none',stroke:'currentColor','stroke-width':'1.6','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'})) icon.setAttribute(k,v);
+    for (const [k,v] of Object.entries({class:'admin-nav-icon',viewBox:'0 0 24 24',width:'20',height:'20',fill:'none',stroke:'currentColor','stroke-width':'1.6','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'})) icon.setAttribute(k,v);
     const path = document.createElementNS('http://www.w3.org/2000/svg','path'); path.setAttribute('d',paths[kind]); icon.append(path);
-    return h('button',{class:'btn',type:'button',style:'display:flex;align-items:center;gap:10px;width:100%;margin-top:10px;text-align:left;padding:12px;min-width:0',onclick:fn},icon,h('span',{style:'flex:1'},label),h('span',{'aria-hidden':'true'},'›'));
+    return h('button',{class:'btn admin-nav-btn',type:'button',style:'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px;min-width:0',onclick:fn},icon,h('span',{style:'flex:1'},label),h('span',{class:'admin-nav-chevron','aria-hidden':'true'},'›'));
   }
   function administrationDialog() {
     if (!SB.on || !SB.admin) return accountDialog();
     $('#sheetHost').replaceChildren(h('div',{class:'sheet-bg',onclick:closeSheet}),h('div',{class:'dlg',role:'dialog','aria-label':'Administration'},
-      h('div',{style:'display:flex;align-items:center;gap:10px'},h('button',{class:'btn',type:'button','aria-label':'Back',onclick:accountDialog},'←'),h('h2',{style:'flex:1;margin:0'},'Administration'),h('button',{class:'btn',type:'button','aria-label':'Close',onclick:closeSheet},'×')),
-      adminNavButton('ticket','Invite codes',invitesDialog),adminNavButton('users','Manage users',usersDialog)));
+      menuDialogHeader('Administration',accountDialog),
+      h('div',{class:'admin-nav-list'},adminNavButton('ticket','Invite codes',invitesDialog),adminNavButton('users','Manage users',usersDialog)),menuDialogFooter()));
   }
 
   /* ---------- códigos de convite (só a administradora; a checagem real é no servidor) ---------- */
@@ -4227,10 +4257,10 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       err.textContent = ''; note.value = ''; if (r.codes && r.codes[0]) { copy(r.codes[0]); prompt('Save your invitation code now:', r.codes[0]); } load();
     } }, 'Gerar código');
     $('#sheetHost').replaceChildren(h('div', { class: 'sheet-bg', onclick: closeSheet }),
-      h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Códigos de convite' }, h('h2', {}, 'Códigos de convite'),
+      h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Invite codes' }, menuDialogHeader('Invite codes', administrationDialog),
         h('p', { class: 'cdesc' }, 'Each invitation is single-use. Use Copy code to retrieve an available invitation. Copy ID copies its identifier only.'),
         note, h('div', { class: 'mfoot', style: 'margin-top:8px' }, gen), err, filters, list,
-        h('div', { class: 'mfoot', style: 'margin-top:0' }, h('button', { class: 'btn', type: 'button', onclick: administrationDialog }, 'Voltar'), h('button', { class: 'btn', type: 'button', onclick: closeSheet }, 'Fechar'))));
+        menuDialogFooter()));
     load();
   }
 
@@ -4308,7 +4338,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     };
     const refresh=btn('Refresh',load);
     search.addEventListener('input',render);
-    $('#sheetHost').replaceChildren(h('div',{class:'sheet-bg',onclick:closeSheet}),h('div',{class:'dlg',role:'dialog','aria-label':'Manage users'},h('h2',{},'Manage users'),search,h('div',{class:'mfoot'},refresh),msg,list,h('div',{class:'mfoot'},btn('Back',administrationDialog),btn('Close',closeSheet))));
+    $('#sheetHost').replaceChildren(h('div',{class:'sheet-bg',onclick:closeSheet}),h('div',{class:'dlg',role:'dialog','aria-label':'Manage users'},menuDialogHeader('Manage users',administrationDialog),search,h('div',{class:'mfoot'},refresh),msg,list,menuDialogFooter()));
     load();
   }
 
@@ -4346,7 +4376,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     };
     const st = (n, t) => h('li', {}, h('b', {}, n + '. '), t);
     $('#sheetHost').replaceChildren(h('div', { class: 'sheet-bg', onclick: closeSheet }),
-      h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Salvar fics da AO3' }, h('h2', {}, 'Salvar fics da AO3'),
+      h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Save AO3 fics' }, menuDialogHeader('Save AO3 fics', moreDialog),
         h('p', { class: 'cdesc' }, 'Crie um favorito no Safari uma única vez. Depois, em qualquer fic da AO3, é só tocar nele para a fic ser salva aqui.'),
         h('ol', { class: 'ao3steps' },
           st(1, 'Toque em "Copiar código" abaixo.'),
@@ -4355,7 +4385,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
           st(4, 'Apague o endereço, cole o código e toque em OK.'),
           st(5, 'Abra uma fic na AO3, toque no ícone do livro, depois em "Abrir na MyBiblioteca".')),
         h('p', { class: 'cdesc' }, 'Se o Safari bloquear a abertura de uma nova aba, permita pop-ups para a AO3. Fics só para usuários cadastrados não funcionam.'),
-        h('div', { class: 'mfoot' }, copy, h('button', { class: 'btn', type: 'button', onclick: closeSheet }, 'Fechar'))));
+        h('div', { class: 'mfoot' }, copy, menuDialogClose(false))));
   }
 
   function showDialog() {
@@ -4515,12 +4545,11 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     }
     tIn.addEventListener('click', () => { tab = 'in'; draw(); }); tAll.addEventListener('click', () => { tab = 'all'; draw(); });
     find.addEventListener('input', () => { q = find.value; draw(); });
-    const x = h('button', { class: 'lbclose', type: 'button', 'aria-label': 'Fechar', onclick: closeSheet }); x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     $('#sheetHost').replaceChildren(h('div', { class: 'sheet-bg', onclick: closeSheet }),
       h('div', { class: 'dlg lbdlg', role: 'dialog', 'aria-label': 'Livros da lista ' + name },
-        h('div', { class: 'lbhead' }, h('div', { class: 'lbtt' }, h('h2', {}, 'Livros · ' + name), sub), x),
+        h('div', { class: 'lbhead menu-dialog-head' }, h('div', { class: 'lbtt' }, h('h2', {}, 'Books · ' + name), sub), menuDialogBack(listsDialog)),
         h('div', { class: 'lbtabs', role: 'group' }, tIn, tAll), find, body,
-        h('div', { class: 'row lbfoot' }, h('button', { class: 'btn', type: 'button', onclick: listsDialog }, 'Voltar'), h('button', { class: 'btn primary', type: 'button', onclick: closeSheet }, 'Pronto'))));
+        menuDialogFooter('lbfoot')));
     draw();
   }
   function listsDialog() {
@@ -4558,11 +4587,11 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       return h('div', { class: 'lcardx' }, top, lmore);
     });
     $('#sheetHost').replaceChildren(h('div', { class: 'sheet-bg', onclick: closeSheet }),
-      h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Minhas listas' }, h('h2', {}, 'Minhas listas'),
+      h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'My lists' }, menuDialogHeader('My lists', moreDialog),
         h('p', { class: 'cdesc' }, 'Crie quantas listas quiser. Para mudar o nome de uma lista, toque em Editar. Com "Livros" você escolhe o que entra em cada uma.'),
         inp, h('div', { class: 'row left' }, add),
         rows.length ? rows : h('p', { class: 'cdesc' }, 'Você ainda não criou nenhuma lista.'),
-        h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: closeSheet }, 'Fechar'))));
+        menuDialogFooter()));
     inp.focus();
   }
 
