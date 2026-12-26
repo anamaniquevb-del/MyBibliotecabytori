@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset=utf8><link rel="icon" type="image/png" href="/favicon-browser.png?v=1" sizes="96x96" /><link rel="shortcut icon" type="image/png" href="/favicon-browser.png?v=1" /><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=4" /><meta name="apple-mobile-web-app-title" content="MyBiblioteca" /><link rel="manifest" href="/site.webmanifest?v=4" /><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}
+<!doctype html><html lang="en"><head><meta charset=utf8><link rel="icon" type="image/png" href="/favicon-browser.png?v=2" sizes="96x96" /><link rel="icon" type="image/png" href="/favicon-tab-32.png?v=1" sizes="32x32" /><link rel="shortcut icon" type="image/png" href="/favicon-tab-32.png?v=1" /><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=4" /><meta name="apple-mobile-web-app-title" content="MyBiblioteca" /><link rel="manifest" href="/site.webmanifest?v=4" /><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}
 /* Keep mobile library controls on one line; fit the count to available space. */
 @media (max-width: 599px) {
   body.vbar.nar #row2 { flex-wrap: nowrap; gap: 8px; }
@@ -3534,7 +3534,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     const use = (sig.length ? sig : words).slice(0, 2);
     return use.map(w => Array.from(w)[0].toUpperCase()).join('') || '–';
   }
-  const CAT_SHORT = { general: 'Gen', multi: 'M' };
+  const CAT_SHORT = { general: 'Gen', multi: 'M', other: 'O' };
   const catShort = c => CAT_SHORT[norm(c).trim()] || c.replace(/\//g, '');
   function buildDetailCard(b) {
     const done = isDone(b), pct = done ? 100 : Math.round((b.progress || 0) * 100);
