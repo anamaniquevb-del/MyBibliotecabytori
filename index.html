@@ -358,16 +358,17 @@ body.fsb #lib > .wrap > .topbtns { justify-content: flex-start; }
 .fchip.on { border-color: var(--accent); background: var(--accent-soft); }
 .fp-g { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .fp-l { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.fp-a { border-top: 1px solid var(--line); }
+.fp-a { flex: none; min-width: 0; border-top: 1px solid var(--line); }
 .fp-ah { width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: space-between; border: 0; background: none; color: var(--accent); font: inherit; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; padding: 0; }
 .fp-ah .pm { font-size: 20px; letter-spacing: 0; }
 .fp-ab { padding-bottom: 6px; }
-.fp-o { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 14px; cursor: pointer; }
-.fp-o input { width: 18px; height: 18px; accent-color: var(--accent); }
-.fp-o .n { margin-left: auto; font-size: 12px; color: var(--muted); }
-.fp-r { display: flex; align-items: center; border-radius: 8px; }
+.fp-o { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(44px, max-content); align-items: center; gap: 8px; min-height: 44px; font-size: 14px; cursor: pointer; touch-action: manipulation; }
+.fp-o .lbl { min-width: 0; overflow-wrap: anywhere; }
+.fp-o input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.fp-o .n { justify-self: end; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.fp-r { display: flex; align-items: center; min-width: 0; min-height: 44px; border-radius: 8px; }
 .fp-r .fp-o { flex: 1; min-width: 0; }
-.fp-x { flex: 0 0 44px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; background: none; color: var(--muted); font: inherit; font-size: 20px; line-height: 1; cursor: pointer; padding: 0; }
+.fp-x { position: relative; z-index: 1; touch-action: manipulation; flex: 0 0 44px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; background: none; color: var(--muted); font: inherit; font-size: 20px; line-height: 1; cursor: pointer; padding: 0; }
 .fp-r.hid { background: rgb(198 47 79 / 0.12); }
 .fp-r.hid .lbl { text-decoration: line-through; color: var(--danger, #A12B2B); }
 .fp-r.hid .n { color: var(--danger, #A12B2B); }
@@ -3116,16 +3117,16 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     renderLibrary();
     toast('Livro marcado como não lido.');
   }
-  const splitList = s => (s || '').split(/[,\n]+/).map(x => x.trim()).filter(Boolean);
+  const splitList = s => (Array.isArray(s) ? s : [s]).flatMap(x => typeof x === 'string' ? x.split(/[,\n]+/) : []).map(x => x.trim()).filter(Boolean);
   const FANDOM_NONE_LABEL = 'No fandom';
   const isNoFandom = v => {
-    const k = norm(String(v == null ? '' : v)).trim().replace(/\s+/g, ' ');
+    const k = norm(String(v == null ? '' : v)).replace(/[\u200B-\u200D\uFEFF]/g, '').trim().replace(/\s+/g, ' ');
     return !k || k === 'no fandom' || k === 'sem fandom' || k === NO_FANDOM;
   };
   const fandomValues = b => {
     const values = splitList(b.fandom).filter(v => !isNoFandom(v));
     const seen = new Set();
-    const unique = values.filter(v => { const k = v.normalize('NFC').toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+    const unique = values.filter(v => { const k = v.normalize('NFC').toLowerCase().replace(/\s+/g, ' '); if (seen.has(k)) return false; seen.add(k); return true; });
     return unique.length ? unique : [FANDOM_NONE_LABEL];
   };
   /* várias séries por livro: b.seriesList = [{n, no}], b.series/b.seriesNo = a primeira (compatibilidade) */
@@ -3778,8 +3779,8 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     $('#tabs').hidden = !state.books.length;
     renderRail(tabLabels);
     $('#showBtn').hidden = !state.books.length;
-    const filterBase = flBase(live);
-    const list = filterBase.filter(b => flMatch(b));
+    const filterSnapshot = flSnapshot(flBase(live));
+    const list = filterSnapshot.list;
     list.sort(state.fsr && curSort() === 'recent' ? (x, y) => (serNo(x, state.fsr) || 1e9) - (serNo(y, state.fsr) || 1e9) : SORTS[curSort()] || SORTS.recent);
     state.visible = list.map(b => b.id);
     const total = live.reduce((s, b) => s + b.size, 0);
@@ -3823,16 +3824,17 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       contSr.append(h('div', { class: 'conttxt' }, h('span', { class: 'k' }, 'Série'), h('span', { class: 'n' }, state.fsr), h('span', { class: 'meta' }, all.filter(isDone).length + ' de ' + all.length + (all.length === 1 ? ' livro lido' : ' livros lidos'))));
     }
     const bySeries = state.tab === 'series', byList = state.tab === 'lists', byGrp = bySeries || byList;
-    const per = pf.perPage || 20, grouped = !!(pf.group || byGrp);
+    const per = pf.perPage || 20, grouped = plain && !!(pf.group || byGrp);
     { const sig = [state.tab, state.q, JSON.stringify(state.fl), JSON.stringify(state.fx), state.fcont, state.fsr, curSort(), per, grouped].join('|'); if (sig !== state.pgSig) { state.page = 1; state.pgSig = sig; } }
     const pages = grouped ? 1 : Math.max(1, Math.ceil(list.length / per));
     state.page = Math.min(Math.max(state.page || 1, 1), pages);
     const pFrom = grouped ? 1 : (state.page - 1) * per + 1, pTo = grouped ? list.length : Math.min(list.length, state.page * per);
     state.cnt = { n: list.length, from: pFrom, to: pTo, pages: pages, grouped: grouped, paged: !grouped && list.length > per, empty: !live.length };
-    grid.classList.toggle('list', pf.view === 'list' && !pf.group && !byGrp);
-    grid.classList.toggle('detail', pf.view === 'detail' && !pf.group && !byGrp);
-    grid.classList.toggle('grouped', !!pf.group || byGrp);
-    if (pf.group || byGrp) {
+    refreshMountedFlt(filterSnapshot);
+    grid.classList.toggle('list', pf.view === 'list' && !grouped);
+    grid.classList.toggle('detail', pf.view === 'detail' && !grouped);
+    grid.classList.toggle('grouped', grouped);
+    if (grouped) {
       const groups = new Map();
       if (bySeries) list.sort((x, y) => (x.seriesNo || 1e9) - (y.seriesNo || 1e9) || (x.title || '').localeCompare(y.title || '', 'en'));
       list.forEach(b => { (byList ? splitList(b.shelves) : (bySeries ? serAll(b).map(x => x.n) : [fandomValues(b)[0]])).forEach(k => { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }); });
@@ -3863,11 +3865,22 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         grid.append(h('section', { class: 'gsec' }, h('h2', { class: 'gh' }, k, h('span', { class: 'meta' }, cnt), all, arr), wrap));
       });
     } else {
-      list.slice(pFrom - 1, pTo).forEach(b => grid.append(buildCard(b)));
+      list.slice(pFrom - 1, pTo).forEach(b => {
+        let card;
+        try { card = buildCard(b); }
+        catch (_) {
+          // No library data is changed; still let the book be opened if its optional metadata is malformed.
+          console.warn('A book card could not be fully rendered.');
+          card = h('article', { class: 'card', 'data-id': b.id },
+            h('button', { class: 'open', type: 'button', onclick: () => { if (state.selMode) toggleSel(b); else openBookUi(b); } },
+              h('span', { class: 'ctext' }, h('span', { class: 'ttl' }, String(b.title || 'Untitled')))));
+        }
+        grid.append(card);
+      });
     }
     sizeGroupRows();
     renderPager();
-    renderFlt();
+    renderFlt(filterSnapshot);
     updateSelUi();
     { const on = state.tab === 'stats', sp = $('#statsPage'); document.body.classList.toggle('statspg', on); sp.hidden = !on; if (on) statsDialog(); else if (sp.firstChild) sp.replaceChildren(); }
   }
@@ -3878,20 +3891,21 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   const FL_CHIPS = [];
   const LEN_ORDER = ['Até 5 mil', '5–20 mil', '20–100 mil', '100 mil ou mais'];
   const lenBucket = w => w == null || w === '' ? '' : w < 5000 ? LEN_ORDER[0] : w < 20000 ? LEN_ORDER[1] : w < 100000 ? LEN_ORDER[2] : LEN_ORDER[3];
+  const flText = (v, fallback) => typeof v === 'string' && v.trim() ? v.trim() : fallback;
   const flVals = (b, k) => {
     switch (k) {
       case 'status': return [readStatus(b) || 'Não definido'];
       case 'shelf': { const l = splitList(b.shelves); return l.length ? l : ['Sem lista']; }
-      case 'rating': return [b.rating || 'Sem classificação'];
-      case 'warn': { const l = warnList(b); return l.length ? l : ['Não informado']; }
+      case 'rating': return [flText(b.rating, 'Sem classificação')];
+      case 'warn': { const l = warnList(b).filter(v => typeof v === 'string' && v.trim()).map(v => v.trim()); return l.length ? l : ['Não informado']; }
       case 'cat': { const l = splitList(b.cat); return l.length ? l : ['Sem categoria']; }
       case 'fandom': return fandomValues(b);
       case 'ship': { const l = splitList(b.ships); return l.length ? l : ['Sem relacionamento']; }
       case 'chars': { const l = splitList(b.warn); return l.length ? l : ['Sem personagens']; }
       case 'tags': { const l = splitList(b.tags); return l.length ? l : ['Sem tags']; }
-      case 'bs': return [b.bookStatus || 'Sem status'];
+      case 'bs': return [flText(b.bookStatus, 'Sem status')];
       case 'len': return [lenBucket(b.words) || 'Sem tamanho'];
-      case 'lang': return [b.lang || 'Sem idioma'];
+      case 'lang': return [flText(b.lang, 'Sem idioma')];
     }
     return [];
   };
@@ -3915,68 +3929,159 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   };
   const clearAllFilters = () => { state.q = ''; state.fl = {}; state.fx = {}; state.fcont = false; state.fsr = ''; const q = $('#q'); if (q) q.value = ''; renderLibrary(); };
   const flWide = () => matchMedia('(min-width: 760px) and (orientation: landscape)').matches;
-  const flToggle = (k, v) => {
-    const c = state.fl[k] || []; state.fl[k] = flHas(c, k, v) ? c.filter(x => !flHas([x], k, v)) : c.concat([v]);
-    if (state.fx[k]) state.fx[k] = state.fx[k].filter(x => !flHas([x], k, v));
+  function flSetChoice(k, v, choice) {
+    if (!FL_KEYS.includes(k)) return;
+    const inc = state.fl[k] || [], exc = state.fx[k] || [];
+    state.fl[k] = inc.filter(x => !flHas([x], k, v));
+    state.fx[k] = exc.filter(x => !flHas([x], k, v));
+    if (choice === 'include') state.fl[k].push(v);
+    else if (choice === 'exclude') state.fx[k].push(v);
+    state.page = 1;
     renderLibrary();
-  };
-  const flHide = (k, v) => {
-    const c = state.fx[k] || []; state.fx[k] = flHas(c, k, v) ? c.filter(x => !flHas([x], k, v)) : c.concat([v]);
-    if (state.fl[k]) state.fl[k] = state.fl[k].filter(x => !flHas([x], k, v));
-    renderLibrary();
-  };
-  const flOptions = (k, base) => {
-    const m = new Map();
+  }
+  const flToggle = (k, v) => flSetChoice(k, v, flHas(state.fl[k], k, v) ? 'none' : 'include');
+  const flHide = (k, v) => flSetChoice(k, v, flHas(state.fx[k], k, v) ? 'none' : 'exclude');
+  const flSnapshot = (base = flBase()) => {
+    const facets = FL_KEYS.map(k => ({
+      k, inc: new Set((state.fl[k] || []).map(v => flKey(k, v))),
+      exc: new Set((state.fx[k] || []).map(v => flKey(k, v))), options: new Map()
+    }));
+    const list = [];
     base.forEach(b => {
-      const matches = flMatch(b, k), seen = new Set();
-      flVals(b, k).forEach(v => {
-        const key = flKey(k, v); if (seen.has(key)) return; seen.add(key);
-        if (!m.has(key)) m.set(key, { v, count: 0, total: 0 });
-        const row = m.get(key); row.total++; if (matches) row.count++;
+      const rows = facets.map(f => {
+        const vals = new Map();
+        flVals(b, f.k).forEach(v => { const key = flKey(f.k, v); if (!vals.has(key)) vals.set(key, v); });
+        const excluded = [...vals.keys()].filter(key => f.exc.has(key));
+        const pass = (!f.inc.size || [...vals.keys()].some(key => f.inc.has(key))) && !excluded.length;
+        return { f, vals, excluded, pass };
+      });
+      const failed = rows.reduce((n, r) => n + Number(!r.pass), 0);
+      const reading = !state.fcont || isReading(b);
+      if (reading && !failed) list.push(b);
+      rows.forEach(({ f, vals, excluded, pass }) => {
+        const otherPass = reading && failed - Number(!pass) === 0;
+        vals.forEach((v, key) => {
+          if (!f.options.has(key)) f.options.set(key, { v, total: 0, count: 0 });
+          const opt = f.options.get(key); opt.total++;
+          // Selecting this option removes its own exclusion, not the others.
+          if (otherPass && (!excluded.length || (excluded.length === 1 && excluded[0] === key))) opt.count++;
+        });
       });
     });
-    (state.fl[k] || []).concat(state.fx[k] || []).forEach(v => { const key = flKey(k, v); if (!m.has(key)) m.set(key, { v, count: 0, total: 0 }); });
-    const rows = [...m.values()];
-    if (k === 'len') rows.sort((a, b) => LEN_ORDER.concat(['Sem tamanho']).indexOf(a.v) - LEN_ORDER.concat(['Sem tamanho']).indexOf(b.v));
-    else rows.sort((a, b) => b.total - a.total || a.v.localeCompare(b.v, 'en'));
-    return rows.map(r => [r.v, r.count]);
-  };
-  state.flOpen = state.flOpen || { rating: true };
-  function buildFlt(host, sheet) {
-    const live = flBase();
-    const keep = host.querySelector('.fp-s'), top = keep ? keep.scrollTop : 0;
-    const chip = (label, n, on, fn) => h('button', { class: 'fchip' + (on ? ' on' : ''), type: 'button', 'aria-pressed': String(on), onclick: fn }, label + ' ', h('sup', {}, String(n)));
-    const body = [];
-    FL_CHIPS.forEach(k => {
-      const opts = flOptions(k, live); if (!opts.length) return;
-      body.push(h('div', { class: 'fp-g' }, h('div', { class: 'fp-l' }, FL_LABELS[k]),
-        h('div', { class: 'fp-chips' }, ...opts.map(([v, n]) => chip(flLabel(k, v), n, flHas(state.fl[k], k, v), () => flToggle(k, v))))));
+    const options = new Map();
+    facets.forEach(f => {
+      (state.fl[f.k] || []).concat(state.fx[f.k] || []).forEach(v => {
+        const key = flKey(f.k, v); if (!f.options.has(key)) f.options.set(key, { v, total: 0, count: 0 });
+      });
+      const rows = [...f.options.values()];
+      if (f.k === 'len') {
+        const order = LEN_ORDER.concat(['Sem tamanho']);
+        rows.sort((a, b) => order.indexOf(a.v) - order.indexOf(b.v));
+      } else rows.sort((a, b) => b.total - a.total || a.v.localeCompare(b.v, 'en'));
+      options.set(f.k, rows.map(r => [r.v, r.count]));
     });
-    FL_KEYS.filter(k => FL_CHIPS.indexOf(k) < 0).forEach(k => {
-      const opts = flOptions(k, live); if (!opts.length) return;
-      const open = !!state.flOpen[k], c = (state.fl[k] || []).length + (state.fx[k] || []).length;
-      body.push(h('div', { class: 'fp-a' },
-        h('button', { class: 'fp-ah', type: 'button', 'aria-expanded': String(open), onclick: () => { state.flOpen[k] = !open; renderFlt(); } },
-          h('span', {}, FL_LABELS[k] + (c ? ' (' + c + ')' : '')), h('span', { class: 'pm', 'aria-hidden': 'true' }, open ? '−' : '+')),
-        open ? h('div', { class: 'fp-ab' }, ...opts.map(([v, n]) => {
-          const hid = flHas(state.fx[k], k, v), nm = flLabel(k, v);
-          const cb = h('input', { type: 'checkbox', checked: flHas(state.fl[k], k, v) });
-          cb.addEventListener('change', () => flToggle(k, v));
-          return h('div', { class: 'fp-r' + (hid ? ' hid' : '') },
-            h('label', { class: 'fp-o' }, cb, h('span', { class: 'lbl' }, nm), h('span', { class: 'n' }, hid ? 'hidden' : String(n))),
-            h('button', { class: 'fp-x', type: 'button', 'aria-pressed': String(hid), 'aria-label': (hid ? 'Show ' : 'Hide ') + nm, title: hid ? 'Show again' : 'Hide', onclick: () => flHide(k, v) }, '×'));
-        })) : null));
+    return { list, options };
+  };
+  const flOptions = (k, base) => flSnapshot(base).options.get(k) || [];
+  state.flOpen = state.flOpen || { rating: true };
+  const flPanels = new WeakMap();
+  const flTextSet = (el, text) => { const t = String(text); if (el.textContent !== t) el.textContent = t; };
+  const flAttrSet = (el, name, value) => { const t = String(value); if (el.getAttribute(name) !== t) el.setAttribute(name, t); };
+  function flOrder(parent, desired) {
+    // Inserting only when order has changed keeps unchanged controls attached
+    // during touch, keyboard navigation, and background synchronization.
+    let cursor = parent.firstElementChild;
+    desired.forEach(el => {
+      if (el === cursor) cursor = cursor.nextElementSibling;
+      else parent.insertBefore(el, cursor);
+    });
+    while (cursor) { const next = cursor.nextElementSibling; cursor.remove(); cursor = next; }
+  }
+  function flCreateRow(k, v) {
+    const row = { value: v };
+    const cb = h('input', { type: 'checkbox' });
+    const label = h('span', { class: 'lbl' });
+    const status = h('span', { class: 'n' });
+    const hide = h('button', { class: 'fp-x', type: 'button' }, '×');
+    row.node = h('div', { class: 'fp-r' }, h('label', { class: 'fp-o' }, cb, label, status), hide);
+    Object.assign(row, { cb, label, status, hide });
+    cb.addEventListener('change', ev => { ev.stopPropagation(); flSetChoice(k, row.value, cb.checked ? 'include' : 'none'); });
+    hide.addEventListener('click', ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      flSetChoice(k, row.value, flHas(state.fx[k], k, row.value) ? 'none' : 'exclude');
+    });
+    return row;
+  }
+  function flUpdateRow(row, k, v, n) {
+    row.value = v;
+    const hid = flHas(state.fx[k], k, v), inc = flHas(state.fl[k], k, v), label = flLabel(k, v);
+    if (row.cb.checked !== inc) row.cb.checked = inc;
+    row.node.classList.toggle('hid', hid);
+    flTextSet(row.label, label); flTextSet(row.status, hid ? 'hidden' : n);
+    flAttrSet(row.hide, 'aria-pressed', hid); flAttrSet(row.hide, 'aria-label', (hid ? 'Show ' : 'Hide ') + label);
+    flAttrSet(row.hide, 'title', hid ? 'Show again' : 'Hide'); flAttrSet(row.cb, 'aria-label', 'Include ' + label);
+  }
+  function flMakePanel(host, sheet) {
+    const body = h('div', { class: 'fp-s' });
+    const sections = new Map();
+    FL_KEYS.forEach(k => {
+      const label = h('span'), pm = h('span', { class: 'pm', 'aria-hidden': 'true' });
+      const rows = h('div', { class: 'fp-ab' });
+      const head = h('button', { class: 'fp-ah', type: 'button', onclick: () => {
+        state.flOpen[k] = !state.flOpen[k]; buildFlt(host, sheet);
+      } }, label, pm);
+      const node = h('div', { class: 'fp-a' }, head, rows);
+      sections.set(k, { node, label, pm, head, rows, cache: new Map() });
+      body.append(node);
     });
     const close = () => { if (sheet) { state.fltSheet = false; renderFlt(); } else setFltSide(false); };
-    const n = state.cnt ? state.cnt.n : flBase().filter(b => flMatch(b)).length;
+    const view = sheet ? h('button', { class: 'btn primary', type: 'button', onclick: () => {
+      state.fltSheet = false; state.page = 1; renderLibrary();
+      // On a short result set, don't leave the viewport at the previous list's bottom.
+      window.scrollTo(0, 0);
+    } }) : null;
     const clr = h('button', { class: 'btn', type: 'button', onclick: clearAllFilters }, 'Limpar tudo');
     const wrap = h('div', { class: 'fp' + (sheet ? ' bsheet' : ''), role: sheet ? 'dialog' : null, 'aria-label': 'Filtros' },
       sheet ? h('div', { class: 'grab' }) : null,
       h('div', { class: 'fp-h' }, h('h2', {}, 'Filtros'), h('button', { class: 'btn', type: 'button', 'aria-label': 'Fechar', onclick: close }, '✕')),
-      h('div', { class: 'fp-s' }, ...body),
-      h('div', { class: 'fp-f' }, clr, sheet ? h('button', { class: 'btn primary', type: 'button', onclick: close }, 'View ' + n + (n === 1 ? ' book' : ' books')) : null));
+      body, h('div', { class: 'fp-f' }, clr, view));
     host.replaceChildren(...(sheet ? [h('div', { class: 'sheet-bg', onclick: close }), wrap] : [wrap]));
-    const sc = host.querySelector('.fp-s'); if (sc) sc.scrollTop = top;
+    const panel = { wrap, body, sections, view, sheet };
+    flPanels.set(host, panel); return panel;
+  }
+  function buildFlt(host, sheet, snapshot = flSnapshot()) {
+    let panel = flPanels.get(host);
+    if (!panel || panel.sheet !== sheet || panel.wrap.parentElement !== host) panel = flMakePanel(host, sheet);
+    const n = snapshot.list.length;
+    if (panel.view) flTextSet(panel.view, 'View ' + n + (n === 1 ? ' book' : ' books'));
+    FL_KEYS.forEach(k => {
+      const section = panel.sections.get(k), opts = snapshot.options.get(k) || [];
+      const open = !!state.flOpen[k], c = (state.fl[k] || []).length + (state.fx[k] || []).length;
+      section.node.hidden = !opts.length;
+      flTextSet(section.label, (window.__tr ? window.__tr(FL_LABELS[k]) : FL_LABELS[k]) + (c ? ' (' + c + ')' : ''));
+      flTextSet(section.pm, open ? '−' : '+'); flAttrSet(section.head, 'aria-expanded', open);
+      section.rows.hidden = !open;
+      if (!open) return;
+      const desired = [], keys = new Set();
+      opts.forEach(([v, count]) => {
+        const key = flKey(k, v); keys.add(key);
+        let row = section.cache.get(key);
+        if (!row) { row = flCreateRow(k, v); section.cache.set(key, row); }
+        flUpdateRow(row, k, v, count); desired.push(row.node);
+      });
+      flOrder(section.rows, desired);
+      section.cache.forEach((row, key) => { if (!keys.has(key)) section.cache.delete(key); });
+    });
+    return panel;
+  }
+  function refreshMountedFlt(snapshot) {
+    // Update visible panel before rebuilding book cards; exclude status and
+    // result count never rely on a successful card render.
+    [$('#fltSide'), $('#fltHost')].forEach(host => {
+      if (!host) return;
+      const p = flPanels.get(host);
+      if (p && p.wrap.parentElement === host) buildFlt(host, p.sheet, snapshot);
+    });
   }
   function fltLayout(on) {
     const tp = document.querySelector('#lib > .wrap > .top'), tb = document.querySelector('#lib > .wrap > .topbtns'); if (!tp || !tb) return;
@@ -4071,7 +4176,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   addEventListener('scroll', fltPos, { passive: true }); addEventListener('resize', fltPos);
   const fltOff = () => state.fltSide === false || (state.fltSide === undefined && !!state.prefs.fltOff);
   function setFltSide(show) { state.fltSide = !!show; state.prefs.fltOff = !show; savePrefs(); renderFlt(); }
-  function renderFlt() {
+  function renderFlt(snapshot) {
     const side = $('#fltSide'), host = $('#fltHost'), wide = flWide();
     const reading = document.body.classList.contains('reading');
     const lay = wide && !reading && state.books.length > 0, showSide = lay && !fltOff();
@@ -4083,8 +4188,8 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     fitMobileCount();
     fltPos();
     { const tg = $('#fltTog'); tg.hidden = !lay; tg.classList.toggle('tg-on', showSide); tg.setAttribute('aria-label', showSide ? 'Recolher filtros' : 'Mostrar filtros'); tg.setAttribute('aria-expanded', String(showSide)); }
-    side.hidden = !showSide; if (showSide) buildFlt(side, false); else side.replaceChildren();
-    if (!wide && state.fltSheet && !reading) buildFlt(host, true); else host.replaceChildren();
+    side.hidden = !showSide; if (showSide) buildFlt(side, false, snapshot); else if (side.firstElementChild) { side.replaceChildren(); flPanels.delete(side); }
+    if (!wide && state.fltSheet && !reading) buildFlt(host, true, snapshot); else if (host.firstElementChild) { host.replaceChildren(); flPanels.delete(host); }
   }
   function sizeGroupRows() {
     document.querySelectorAll('.grid.grow').forEach(g => {
