@@ -766,6 +766,18 @@ body.reading[data-rt="black"] { --read-bg: #000; --read-fg: #D4D4D4; --bg: #000;
   padding: 20px; display: flex; flex-direction: column; gap: 14px;
 }
 .dlg h2 { font-family: var(--font-read); font-weight: 600; font-size: 1.3rem; margin: 0; overflow-wrap: anywhere; }
+/* Administration: larger, responsive dialogs and comfortable text. */
+.dlg.admin-dialog { width: min(520px, calc(100% - 32px)); padding: 22px; font-size: 1rem; }
+.dlg.admin-dialog h2 { font-size: 1.55rem; }
+.dlg.admin-dialog .cdesc { font-size: 0.95rem; }
+.dlg.admin-dialog .fld { font-size: 1.05rem; }
+.dlg.admin-dialog .btn:not(.menu-dialog-back) { font-size: 1.05rem; }
+.dlg.admin-dialog .admin-nav-list .admin-nav-btn { font-size: 1.1rem; min-height: 48px; }
+@media (max-width: 400px) {
+  .dlg.admin-dialog { padding: 16px; gap: 12px; }
+  .dlg.admin-dialog h2 { font-size: 1.4rem; }
+  .dlg.admin-dialog .btn:not(.menu-dialog-back) { padding-left: 12px; padding-right: 12px; }
+}
 .subt { margin: -8px 0 0; color: var(--muted); font-size: 0.95rem; font-style: italic; overflow-wrap: anywhere; }
 .info { margin: 0; display: flex; flex-direction: column; gap: 12px; }
 .irow dt { font-size: 0.78rem; color: var(--muted); font-weight: 500; }
@@ -922,6 +934,17 @@ body.nopct #rInfo .pc{display:none}
 .aa .seg4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .aa .seg3x { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .aa .seg2x { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+/* Reading mode: one square-cornered track, with a sliding selection. */
+.aa .modewrap { position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.aa .modewrap::before { content: ''; position: absolute; z-index: 0; pointer-events: none; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 2); border-radius: 7px; background: var(--accent); transition: transform .22s ease-in-out; }
+.aa .modewrap[data-mode="pages"]::before { transform: translateX(100%); }
+.aa .modewrap .mode-option { position: relative; z-index: 1; display: flex; min-width: 0; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 6px 5px; border: 0; border-radius: 7px; background: transparent; color: var(--fg); font: inherit; font-size: 1rem; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.aa .modewrap .mode-option[aria-pressed="true"] { color: var(--accent-fg, #fff); }
+.aa .modewrap .mode-option:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+.aa .modewrap .mode-option svg { display: block; flex: none; width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 350px) { .aa .modewrap .mode-option { gap: 5px; font-size: .9rem; } .aa .modewrap .mode-option svg { width: 22px; height: 22px; } }
+.aa .modewrap .mode-option svg.mode-pages-icon { height: auto; aspect-ratio: 8 / 11; }
+@media (prefers-reduced-motion: reduce) { .aa .modewrap::before { transition: none; } }
 .aa .seg4 .btn, .aa .seg3x .btn, .aa .seg2x .btn { padding: 0 6px; min-height: 42px; }
 .aa .seg4 .btn[aria-pressed=true], .aa .seg3x .btn[aria-pressed=true], .aa .seg2x .btn[aria-pressed=true] { background: var(--accent); color: var(--accent-fg, #fff); border-color: var(--accent); }
 .szrow .szb.tg[aria-pressed=true] { background: var(--accent); color: var(--accent-fg, #fff); border-color: var(--accent); }
@@ -962,15 +985,15 @@ body.nofmt .prose [bgcolor] { background: none !important; }
 .prose pre { overflow-x: auto; max-width: 100%; }
 .prose.txt p { white-space: pre-wrap; }
 .chnav { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 48px auto 0; max-width: var(--rmw, 40em); width: 100%; font-size: var(--rs); }
-.seg3 { display: flex; flex: none; box-sizing: content-box; width: 288px; height: 46px; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--surface); }
-.seg3 > * { flex: none; width: 96px; box-sizing: border-box; border: 0; margin: 0; padding: 0; background: transparent; color: var(--fg); display: flex; align-items: center; justify-content: center; font: inherit; font-size: 1.6rem; line-height: 1; cursor: pointer; }
+.seg3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; flex: none; box-sizing: border-box; width: min(290px, 100%); height: 48px; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--surface); }
+.seg3 > * { min-width: 0; box-sizing: border-box; border: 0; margin: 0; padding: 0; background: transparent; color: var(--fg); display: flex; align-items: center; justify-content: center; font: inherit; font-size: 1.6rem; line-height: 1; cursor: pointer; }
 .seg3 > * + * { border-left: 1px solid var(--line); }
 .seg3 > .mid { font-size: 1rem; color: color-mix(in srgb, var(--fg) 85%, var(--bg)); cursor: default; white-space: nowrap; }
 .seg3 > .up { color: var(--accent); }
 .seg3 > .primary { background: var(--accent); color: var(--accent-fg); }
 .seg3 > button:hover:not(:disabled) { filter: brightness(0.96); }
 .seg3 > button:disabled { opacity: 0.35; cursor: default; }
-.seg3 svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.seg3 svg { display: block; flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .chnav .chmid { color: color-mix(in srgb, var(--fg) 85%, var(--bg)); font-size: 0.95rem; text-align: center; }
 .chnav.top { margin: 4px auto 28px; }
 #viewBtn { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; }
@@ -1050,10 +1073,9 @@ body.selecting .dots { display: none; }
 .rlink .t b { font-weight: 600; font-size: 1rem; }
 .rlink .t span { color: var(--muted); font-size: 0.88rem; }
 .rlink svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.sphead { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; margin-bottom: 6px; }
+.sphead { display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; align-items: center; margin-bottom: 6px; }
 .sphead h2 { margin: 0; text-align: center; font-size: 1.05rem; }
-.sphead .bk { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--fg); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
-.sphead .bk svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.sphead .menu-dialog-back { justify-self: end; }
 .pwrow { border-bottom: 0; padding: 10px 0 4px; }
 .pwh { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
 .pwh label { font-size: 1rem; color: var(--fg); }
@@ -1373,8 +1395,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .gall { flex: none; height: 36px; padding: 0 4px; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 14px; font-weight: 400; cursor: pointer; white-space: nowrap; }
 .ga .grid { margin-top: 4px; }
 .tpanel .fp-h { padding: 14px 18px 8px; }
-.tpanel .fp-h h2 { font-style: italic; font-size: 1.45rem; }
-.tpanel .th-done { min-height: 40px; padding: 0 20px; border-radius: 999px; }
+.tpanel .fp-h h2, .dlg.main-menu-dialog > h2, .dlg.exdlg > h2 { font-style: normal; font-size: 1.45rem; }
+.tpanel .th-done { min-height: 44px; padding: 0 18px; border-radius: 10px; }
 .tpanel .ts-s { gap: 18px; padding: 4px 18px 24px; }
 .th-sec { display: flex; flex-direction: column; gap: 10px; }
 .th-lb { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 6px 0; border: 0; background: none; font: inherit; font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); font-weight: 700; cursor: pointer; text-align: left; }
@@ -4075,7 +4097,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     const nTrash = state.books.filter(b => b.trashed).length;
     const item = (ic, label, fn, nochev) => h('button', { class: 'mrow', type: 'button', onclick: () => { closeSheet(); fn(); } }, ic ? mIc(ic) : null, h('span', { class: 'lb' }, label), nochev ? null : mIc('chev', 'ch'));
     $('#sheetHost').replaceChildren(h('div', { class: 'sheet-bg', onclick: closeSheet }),
-      h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Menu' }, h('h2', {}, 'Menu'),
+      h('div', { class: 'dlg main-menu-dialog', role: 'dialog', 'aria-label': 'Menu' }, h('h2', {}, 'Menu'),
         h('div', { class: 'mh' }, 'Conta'), h('div', { class: 'mgrp' }, item('user', SB.on ? SB.user : 'Entrar na conta', accountDialog)),
         h('div', { class: 'mh' }, 'Sua biblioteca'), h('div', { class: 'mgrp' }, item('lists', 'Minhas listas', listsDialog)),
         h('div', { class: 'mh' }, 'Ferramentas'), h('div', { class: 'mgrp' }, item('trash', 'Trash' + (nTrash ? ' (' + nTrash + ')' : ''), trashDialog), item('down', 'Salvar fics da AO3', ao3SetupDialog)),
@@ -4205,7 +4227,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   }
   function administrationDialog() {
     if (!SB.on || !SB.admin) return accountDialog();
-    $('#sheetHost').replaceChildren(h('div',{class:'sheet-bg',onclick:closeSheet}),h('div',{class:'dlg',role:'dialog','aria-label':'Administration'},
+    $('#sheetHost').replaceChildren(h('div',{class:'sheet-bg',onclick:closeSheet}),h('div',{class:'dlg admin-dialog',role:'dialog','aria-label':'Administration'},
       menuDialogHeader('Administration',accountDialog),
       h('div',{class:'admin-nav-list'},adminNavButton('ticket','Invite codes',invitesDialog),adminNavButton('users','Manage users',usersDialog)),menuDialogFooter()));
   }
@@ -4213,7 +4235,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   /* ---------- códigos de convite (só a administradora; a checagem real é no servidor) ---------- */
   function invitesDialog() {
     if (!SB.on || !SB.admin) return;
-    const list = h('div', { style: 'max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:12px 0' });
+    const list = h('div', { style: 'max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:12px 0' });
     const note = h('input', { class: 'fld', type: 'text', placeholder: 'Observação (opcional)', 'aria-label': 'Observação (opcional)', maxlength: 80 });
     const err = h('p', { class: 'cdesc', style: 'color:#b3261e;min-height:1.2em;margin:6px 0 0' }, '');
     const STAT = { available: 'Disponível', used: 'Usado', revoked: 'Revogado', expired: 'Expirado', reserved: 'Reservado' };
@@ -4257,7 +4279,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       err.textContent = ''; note.value = ''; if (r.codes && r.codes[0]) { copy(r.codes[0]); prompt('Save your invitation code now:', r.codes[0]); } load();
     } }, 'Gerar código');
     $('#sheetHost').replaceChildren(h('div', { class: 'sheet-bg', onclick: closeSheet }),
-      h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Invite codes' }, menuDialogHeader('Invite codes', administrationDialog),
+      h('div', { class: 'dlg admin-dialog', role: 'dialog', 'aria-label': 'Invite codes' }, menuDialogHeader('Invite codes', administrationDialog),
         h('p', { class: 'cdesc' }, 'Each invitation is single-use. Use Copy code to retrieve an available invitation. Copy ID copies its identifier only.'),
         note, h('div', { class: 'mfoot', style: 'margin-top:8px' }, gen), err, filters, list,
         menuDialogFooter()));
@@ -4280,7 +4302,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     if (!SB.admin) return;
     const owner = SB.uid;
     let users = [], busy = false;
-    const list = h('div', {style:'max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:12px 0'});
+    const list = h('div', {style:'max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:12px 0'});
     const msg = h('p', {class:'cdesc',role:'status'});
     const search = h('input', {class:'fld',type:'search',placeholder:'Search users...', 'aria-label':'Search users'});
     const current = () => list.isConnected && SB.admin && SB.uid === owner;
@@ -4338,7 +4360,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     };
     const refresh=btn('Refresh',load);
     search.addEventListener('input',render);
-    $('#sheetHost').replaceChildren(h('div',{class:'sheet-bg',onclick:closeSheet}),h('div',{class:'dlg',role:'dialog','aria-label':'Manage users'},menuDialogHeader('Manage users',administrationDialog),search,h('div',{class:'mfoot'},refresh),msg,list,menuDialogFooter()));
+    $('#sheetHost').replaceChildren(h('div',{class:'sheet-bg',onclick:closeSheet}),h('div',{class:'dlg admin-dialog',role:'dialog','aria-label':'Manage users'},menuDialogHeader('Manage users',administrationDialog),search,h('div',{class:'mfoot'},refresh),msg,list,menuDialogFooter()));
     load();
   }
 
@@ -5129,6 +5151,11 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     if (S.q) run(); else input.focus();
   }
 
+  // The same centered chevron is used for the spacing link and chapter navigation.
+  function readerChevron(direction = 'right') {
+    const d = direction === 'left' ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7';
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
+  }
   function aaDialog() {
     const r = state.prefs.reader;
     const upd = () => { applyReaderPrefs(); savePrefs(); };
@@ -5151,7 +5178,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     const abCb = h('input', { type: 'checkbox', id: 'autoBtnCb', checked: autoBtnOn() });
     abCb.addEventListener('change', () => { r.autoBtn = abCb.checked; savePrefs(); autoPill(); });
     const abCard = h('label', { class: 'chk chkcard', for: 'autoBtnCb' }, abCb, h('span', { class: 't' }, h('b', {}, 'Show play button while reading'), h('span', {}, 'A small button at the bottom of the page to start, pause and change speed')));
-    const CHEV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+    const CHEV = readerChevron();
     const SPROWS = () => [spRow(['lh', 'Line spacing', 1.3, 2.2, 0.05, 1.7, 2]), spRow(['ps', 'Paragraph spacing', 0.6, 1.5, 0.05, 1, 2, 0.7]), spRow(['ws', 'Word spacing', 0, 0.3, 0.01, 0, 2]), spRow(['cs', 'Character spacing', 0, 0.08, 0.004, 0, 3])];
     const spLink = () => {
       const b2 = h('button', { class: 'rlink', type: 'button', onclick: () => spacingView() });
@@ -5161,12 +5188,11 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     };
     function spacingView() {
       const DEF = { lh: 1.7, ps: 1, ws: 0, cs: 0 };
-      const back = h('button', { class: 'bk', type: 'button', 'aria-label': 'Back', onclick: () => aaDialog() });
-      back.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+      const back = menuDialogBack(aaDialog);
       const reset = h('button', { class: 'btn', type: 'button', onclick: () => { Object.assign(r, DEF); upd(); spacingView(); } }, 'Reset to defaults');
       margins.querySelector('label').textContent = 'Page width';
       const dlg2 = h('div', { class: 'dlg aa', role: 'dialog', 'aria-label': 'Spacing' },
-        h('div', { class: 'sphead' }, back, h('h2', {}, 'Spacing'), h('span')),
+        h('div', { class: 'sphead' }, h('span', { 'aria-hidden': 'true' }), h('h2', {}, 'Spacing'), back),
         SPROWS(), margins,
         h('label', { class: 'chk', for: 'rnoemp' }, noemp, 'Remove empty lines'),
         h('div', { class: 'row', style: 'justify-content:center' }, reset));
@@ -5205,9 +5231,29 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     const mkSeg = (cls, opts, get, set) => { const box = h('div', { class: cls }); opts.forEach(o => { const bt = h('button', { class: 'btn', type: 'button', 'aria-pressed': String(get() === o[0]) }, o[1]); bt.addEventListener('click', () => { set(o[0]); box.querySelectorAll('button').forEach((x, i) => x.setAttribute('aria-pressed', String(opts[i][0] === get()))); }); box.append(bt); }); return box; };
     const pgOpts = () => [h('div', { class: 'dsec' }, 'Page animation'), mkSeg('seg3x', [['slide', 'Slide'], ['turn', 'Page turn'], ['none', 'None']], () => r.anim || 'slide', v => { r.anim = v; upd(); })];
     const modeSeg = () => {
-      const wrap = h('div', { class: 'modewrap' });
-      const draw = () => { wrap.replaceChildren(mkSeg('seg2x', [['scroll', 'Scroll'], ['pages', 'Pages']], () => r.mode || 'scroll', v => { r.mode = v; upd(); if (v === 'pages') autoStop(); body.replaceChildren(...panels.scroll()); })); };
-      draw(); return wrap;
+      const mode = () => r.mode === 'pages' ? 'pages' : 'scroll';
+      const wrap = h('div', { class: 'modewrap', role: 'group', 'aria-label': 'Reading mode', 'data-mode': mode() });
+      // Miniature reading layouts: continuous vertical document and two facing pages.
+      const icons = {
+        scroll: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2.5" width="17" height="27" rx="2"/><path d="M5.5 8h10M5.5 12h8M5.5 16h10M5.5 20h7M5.5 24h10M26.5 5V27M23.5 8L26.5 5L29.5 8M23.5 24L26.5 27L29.5 24"/></svg>',
+        pages: '<svg class="mode-pages-icon" viewBox="0 -6 32 44" aria-hidden="true"><rect x="2" y="3.5" width="13" height="25" rx="2"/><rect x="17" y="3.5" width="13" height="25" rx="2"/><path d="M5 8h7M5 12h6M5 16h7M5 20h5M5 24h7M20 8h7M20 12h6M20 16h7M20 20h5M20 24h7M5 34H27M8 31L5 34L8 37M24 31L27 34L24 37"/></svg>'
+      };
+      const opts = [['scroll', 'Scroll'], ['pages', 'Pages']];
+      const buttons = opts.map(([v, label]) => {
+        const bt = h('button', { class: 'mode-option', type: 'button', 'aria-pressed': String(mode() === v) }, h('span', {}, label));
+        bt.insertAdjacentHTML('afterbegin', icons[v]);
+        bt.addEventListener('click', () => {
+          if (mode() === v) return;
+          r.mode = v; upd(); if (v === 'pages') autoStop();
+          wrap.setAttribute('data-mode', v);
+          buttons.forEach((btn, i) => btn.setAttribute('aria-pressed', String(opts[i][0] === v)));
+          // Keep the selector mounted so its highlight can slide and keyboard focus is retained.
+          while (wrap.nextElementSibling) wrap.nextElementSibling.remove();
+          body.append(...panels.scroll(wrap).slice(2));
+        });
+        wrap.append(bt); return bt;
+      });
+      return wrap;
     };
     const TABS = [['text', 'Text'], ['theme', 'Theme'], ['scroll', 'Reading']];
     const panels = {
@@ -5215,8 +5261,8 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         h('div', { class: 'dsec' }, 'Alignment'), alignRow(),
         spLink()],
       theme: () => themeControls(),
-      scroll: () => {
-        const pages = (r.mode || 'scroll') === 'pages', out = [h('div', { class: 'dsec' }, 'Reading mode'), modeSeg()];
+      scroll: (selector = null) => {
+        const pages = (r.mode || 'scroll') === 'pages', out = [h('div', { class: 'dsec' }, 'Reading mode'), selector || modeSeg()];
         if (pages) out.push(...pgOpts(), h('p', { class: 'meta' }, 'Tap the right side of the screen (or swipe) to go to the next page, and the left side to go back.'));
         out.push(h('div', { class: 'dsec' }, 'Progress'),
           h('label', { class: 'chk', for: 'rpct', style: 'margin-top:-8px' }, (() => { const c2 = h('input', { type: 'checkbox', id: 'rpct', checked: r.pct !== false }); c2.addEventListener('change', () => { r.pct = c2.checked; upd(); }); return c2; })(), 'Show % read'),
@@ -5916,8 +5962,8 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       });
       cur = i;
       const UPSVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
-      const prevB = () => h('button', { type: 'button', 'aria-label': 'Previous chapter', title: 'Previous chapter', disabled: i === 0, onclick: () => load(i - 1) }, '‹');
-      const nextB = () => h('button', { class: 'primary', type: 'button', 'aria-label': 'Next chapter', title: 'Next chapter', disabled: i === n - 1, onclick: () => load(i + 1) }, '›');
+      const prevB = () => { const bt = h('button', { type: 'button', 'aria-label': 'Previous chapter', title: 'Previous chapter', disabled: i === 0, onclick: () => load(i - 1) }); bt.innerHTML = readerChevron('left'); return bt; };
+      const nextB = () => { const bt = h('button', { class: 'primary', type: 'button', 'aria-label': 'Next chapter', title: 'Next chapter', disabled: i === n - 1, onclick: () => load(i + 1) }); bt.innerHTML = readerChevron(); return bt; };
       const label = chLab(i);
       const upB = h('button', { class: 'up', type: 'button', 'aria-label': 'Back to top', title: 'Back to top', onclick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) }); upB.innerHTML = UPSVG;
       nav.replaceChildren(h('span', { class: 'chmid' }, label), h('div', { class: 'seg3' }, prevB(), upB, nextB()));
