@@ -325,6 +325,7 @@ body.vbar .tabs { margin-top: 6px; }
 #clearF { display: none !important; } /* o "Limpar tudo" agora fica na fileira de filtros ativos */
 .fchips .pill { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--fg); font-size: 13px; white-space: nowrap; }
 .fchips .pill .x { font-size: 15px; line-height: 1; color: var(--muted); }
+.fchips .pill.excluded { border-color: var(--danger, #A12B2B); background: rgb(198 47 79 / 0.10); }
 .fchips .pill.clr { background: var(--surface); border-color: var(--line); color: var(--fg); font-weight: 600; }
 .dl[data-k] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .dl.on { color: var(--accent); text-decoration-style: solid; text-decoration-color: var(--accent); }
@@ -370,7 +371,7 @@ body.fsb #lib > .wrap > .topbtns { justify-content: flex-start; }
 .fp-r.hid { background: rgb(198 47 79 / 0.12); }
 .fp-r.hid .lbl { text-decoration: line-through; color: var(--danger, #A12B2B); }
 .fp-r.hid .n { color: var(--danger, #A12B2B); }
-.fp-r.hid .fp-x { width: 28px; height: 28px; flex: 0 0 28px; margin: 0 8px; border-radius: 7px; background: #C62F4F; color: #fff; font-size: 16px; }
+.fp-r.hid .fp-x { border-radius: 15px; padding: 8px; color: #fff; font-size: 16px; background: #C62F4F; background-clip: content-box; }
 .fp-f { display: flex; gap: 12px; padding: 12px 16px 18px; border-top: 1px solid var(--line); }
 .fp-f .btn { flex: 1; min-height: 48px; }
 .fp-f .btn.primary { flex: 2; }
@@ -2461,14 +2462,25 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     let col = null, assets = null, ready = false, status = 'off', fullWarned = false;
     const timers = new Map(), inflight = new Set(), covCache = new WeakMap(), recent = new Map();
     let lastErr = '', pollT = 0, polling = false, sbMode = false, metaH = null;
-    let chain = Promise.resolve(), applyChain = Promise.resolve(), renderT = 0;
+    let chain = Promise.resolve(), applyChain = Promise.resolve(), renderT = 0, backupGate = null;
 
     const eligible = b => !!b && b.size <= LIMIT;
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const delList = () => { try { return JSON.parse(localStorage.getItem(DEL_KEY) || '[]'); } catch (e) { return []; } };
     const setDelList = l => { try { localStorage.setItem(DEL_KEY, JSON.stringify(l)); } catch (e) {} };
     const canWork = () => ready && (!owner || (SB.on && SB.uid === owner && SB.reconcile()));
-    const queue = fn => { chain = chain.then(() => canWork() ? fn() : undefined).catch(() => {}); return chain; };
+    const queue = fn => { const gate=backupGate; chain = chain.then(async () => { if(gate) await gate.promise; return canWork() ? fn() : undefined; }).catch(() => {}); return chain; };
+    async function holdBackup() {
+      if(backupGate) throw Error('Backup already running');
+      const previous=chain; let unlock;
+      const gate={promise:new Promise(r=>{unlock=r;})};backupGate=gate;
+      const release=()=>{if(backupGate===gate)backupGate=null;unlock();};
+      let timer;
+      try {
+        await Promise.race([ (async()=>{await previous;while(polling)await sleep(50);await applyChain;})(), new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Sync still busy')),30000);}) ]);
+        return release;
+      }catch(e){release();throw e;}finally{clearTimeout(timer);}
+    }
 
     function show() {
       const el = $('#syncInfo'); if (!el) return;
@@ -2638,6 +2650,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       rerender();
     }
     function onSnap(snap) {
+      if(backupGate && !polling) return Promise.resolve();
       applyChain = applyChain.then(async () => {
         if (!canWork()) return;
         const remote = new Map();
@@ -2676,7 +2689,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     }
     const quoteFilter = id => '"' + String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
     async function poll() {
-      if (!sbMode || polling || !canWork()) return;
+      if (!sbMode || polling || backupGate || !canWork()) return;
       polling = true; const t0 = Date.now();
       try {
         // RLS can return an empty result for an inactive user. Never treat it as deletion.
@@ -2777,7 +2790,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(); });
     window.addEventListener('online', () => { show(); poll(); });
     window.addEventListener('offline', show);
-    return { start, stop, poll, touch, remove, pull, flush, pushDays, LIMIT, get active() { return ready; }, get status() { return status; }, get lastErr() { return lastErr; } };
+    return { start, stop, poll, touch, remove, pull, flush, pushDays, holdBackup, LIMIT, get active() { return ready; }, get status() { return status; }, get lastErr() { return lastErr; } };
   })();
 
   let toastT;
@@ -3104,6 +3117,17 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     toast('Livro marcado como não lido.');
   }
   const splitList = s => (s || '').split(/[,\n]+/).map(x => x.trim()).filter(Boolean);
+  const FANDOM_NONE_LABEL = 'No fandom';
+  const isNoFandom = v => {
+    const k = norm(String(v == null ? '' : v)).trim().replace(/\s+/g, ' ');
+    return !k || k === 'no fandom' || k === 'sem fandom' || k === NO_FANDOM;
+  };
+  const fandomValues = b => {
+    const values = splitList(b.fandom).filter(v => !isNoFandom(v));
+    const seen = new Set();
+    const unique = values.filter(v => { const k = v.normalize('NFC').toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+    return unique.length ? unique : [FANDOM_NONE_LABEL];
+  };
   /* várias séries por livro: b.seriesList = [{n, no}], b.series/b.seriesNo = a primeira (compatibilidade) */
   const serAll = b => { const l = Array.isArray(b.seriesList) ? b.seriesList.filter(x => x && x.n) : []; if (b.series && !l.some(x => norm(x.n) === norm(b.series))) return [{ n: b.series, no: b.seriesNo || 0 }].concat(l); return l; };
   const serSet = (b, arr) => { arr = arr.filter(x => x && x.n); if (arr.length) { b.seriesList = arr; b.series = arr[0].n; if (arr[0].no) b.seriesNo = arr[0].no; else delete b.seriesNo; } else { delete b.seriesList; delete b.series; delete b.seriesNo; } };
@@ -3401,7 +3425,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         case 'bstatus': if (b.bookStatus) badge(h('span', { class: 'tag k-bs' }, bookLabel(b))); break;
         case 'rating': if (b.rating) badge(h('span', { class: 'tag k-rt' }, b.rating)); break;
         case 'lang': if (b.lang) badge(h('span', { class: 'tag k-lg' }, b.lang)); break;
-        case 'fandom': chip(chips(b.fandom, 'fan')); break;
+        case 'fandom': chip(chips(fandomValues(b).join(', '), 'fan')); break;
         case 'series': if (serAll(b).length) chip(h('span', { class: 'tags' }, serAll(b).map(x => h('span', { class: 'tag k-sr' }, serTxt(x))))); break;
         case 'shelves': chip(chips(b.shelves, 'k-ls')); break;
         case 'ships': chip(chips(splitList(b.ships).slice(0, 1).join(', '), 'k-sh')); break;
@@ -3475,7 +3499,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     return btn;
   }
   const rateShort = r => { const x = norm(r || ''); if (!x) return ''; if (/geral|general/.test(x)) return 'G'; if (/adolesc|teen/.test(x)) return 'T'; if (/madur|mature/.test(x)) return 'M'; if (/expl/.test(x)) return 'E'; return r.trim().charAt(0).toUpperCase(); };
-  const dl = (arr, bold, key) => arr.map((t, i) => [i ? ', ' : null, h('span', Object.assign({ class: 'dl' + (bold ? ' bd' : '') + (key && (state.fl[key] || []).indexOf(t) >= 0 ? ' on' : '') },
+  const dl = (arr, bold, key) => arr.map((t, i) => [i ? ', ' : null, h('span', Object.assign({ class: 'dl' + (bold ? ' bd' : '') + (key && flHas(state.fl[key], key, t) ? ' on' : '') },
     key ? { 'data-k': key, role: 'button', title: 'Filtrar por “' + t + '”', onclick: e => { if (state.selMode) return; e.stopPropagation(); e.preventDefault(); flToggle(key, t); } } : {}), t)]);
   const searchBy = (e, txt) => { if (state.selMode) return; e.stopPropagation(); e.preventDefault(); state.q = state.q === txt ? '' : txt; const qi = $('#q'); if (qi) qi.value = state.q; renderLibrary(); };
   const FD_SKIP = new Set(['a', 'o', 'as', 'os', 'de', 'da', 'do', 'das', 'dos', 'e', 'the', 'of', 'and', 'a', 'an', 'in', 'on']);
@@ -3491,12 +3515,12 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   const catShort = c => CAT_SHORT[norm(c).trim()] || c.replace(/\//g, '');
   function buildDetailCard(b) {
     const done = isDone(b), pct = done ? 100 : Math.round((b.progress || 0) * 100);
-    const fds = splitList(b.fandom), cats = splitList(b.cat), rs = rateShort(b.rating), cat = cats[0] || '';
-    const swatch = fds[0] ? fandomDot(fds[0]) : 'hsl(' + coverHue(b) + ' var(--cover-s) var(--cover-l))';
+    const fds = fandomValues(b), cats = splitList(b.cat), rs = rateShort(b.rating), cat = cats[0] || '';
+    const swatch = !isNoFandom(fds[0]) ? fandomDot(fds[0]) : 'hsl(' + coverHue(b) + ' var(--cover-s) var(--cover-l))';
     const bx = h('div', { class: 'det-bx' },
       h('span', { class: 'r', title: b.rating || 'Sem classificação' }, rs || '–'),
       h('span', { class: 'c', title: cats.join(', ') || 'Sem categoria', style: catShort(cat).length > 3 ? 'font-size:8px' : null }, catShort(cat) || '–'),
-      h('span', { class: 'k', title: fds[0] || 'Sem fandom' }, fandomInitials(fds[0])),
+      h('span', { class: 'k', title: fds[0] }, isNoFandom(fds[0]) ? 'NF' : fandomInitials(fds[0])),
       (() => {
         const st = b.bookStatus;
         const sym = { 'Completo': '✓', 'Incompleto': '…', 'Abandonado': '✕' }[st] || '?';
@@ -3627,7 +3651,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       h('button', { type: 'button', class: 'bdp-read', onclick: () => { closeDetail(); openBookUi(b); } }, done ? 'Read again' : pct > 0 ? 'Continue reading' : 'Read'),
       h('div', { class: 'bdp-act' }, stBtn, lsBtn, srBtn));
     top.addEventListener('pointerdown', e => { if (pop && !pop.contains(e.target) && !e.target.closest('.bdp-act button')) closePop(); });
-    const sec = (label, arr, key, cls) => arr.length ? h('section', { class: 'bdp-s' }, h('h3', {}, label), h('div', { class: 'bdp-tags' }, arr.map(t => h('button', { type: 'button', class: 'bdp-t' + (cls ? ' ' + cls : ''), title: 'Filtrar por “' + t + '”', onclick: () => { closeDetail(); if ((state.fl[key] || []).indexOf(t) < 0) flToggle(key, t); } }, t)))) : null;
+    const sec = (label, arr, key, cls) => arr.length ? h('section', { class: 'bdp-s' }, h('h3', {}, label), h('div', { class: 'bdp-tags' }, arr.map(t => h('button', { type: 'button', class: 'bdp-t' + (cls ? ' ' + cls : ''), title: 'Filtrar por “' + t + '”', onclick: () => { closeDetail(); if (!flHas(state.fl[key], key, t)) flToggle(key, t); } }, t)))) : null;
     const chm = /^(\d+)\s*\/\s*(\d+|\?)/.exec(String(b.chapters || ''));
     let chap = '';
     if (b.bookStatus === 'Completo') { const t = (chm && chm[2] !== '?') ? chm[2] : (b.chTotal || (chm && chm[1]) || ''); chap = t ? t + '/' + t : ''; }
@@ -3639,7 +3663,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     if (b.pubDate) tiles.push([b.pubDate, 'Publicado em']);
     if (b.statusDate) tiles.push([b.statusDate, b.bookStatus === 'Completo' ? 'Concluído em' : 'Atualizado em']);
     const body = h('div', { class: 'bdp-body' },
-      sec('Fandoms', splitList(b.fandom), 'fandom'),
+      sec('Fandoms', fandomValues(b), 'fandom'),
       sec('Avisos', warnList(b), 'warn', 'warn'),
       sec('Relacionamentos', splitList(b.ships), 'ship', 'ship'),
       sec('Personagens', splitList(b.warn), 'chars'),
@@ -3719,11 +3743,14 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   function renderChips() {
     const box = $('#fchips'); if (!box) return;
     const items = [];
-    const pill = (label, fn) => h('button', { class: 'pill', type: 'button', 'aria-label': 'Remover filtro ' + label, onclick: fn }, label, h('span', { class: 'x', 'aria-hidden': 'true' }, '×'));
+    const pill = (label, fn, excluded = false) => h('button', { class: 'pill' + (excluded ? ' excluded' : ''), type: 'button', 'aria-label': 'Remove filter ' + label, onclick: fn }, label, h('span', { class: 'x', 'aria-hidden': 'true' }, '×'));
     if (state.q) items.push(pill('“' + state.q + '”', () => { state.q = ''; const qi = $('#q'); if (qi) qi.value = ''; renderLibrary(); }));
     if (state.fsr) items.push(pill('Série: ' + state.fsr, () => { state.fsr = ''; renderLibrary(); }));
     if (state.fcont) items.push(pill('Continuar lendo', () => { state.fcont = false; renderLibrary(); }));
-    FL_KEYS.forEach(k => (state.fl[k] || []).forEach(v => items.push(pill(k === 'bs' ? bsName(v) : v, () => flToggle(k, v)))));
+    FL_KEYS.forEach(k => {
+      (state.fl[k] || []).forEach(v => items.push(pill(flLabel(k, v), () => flToggle(k, v))));
+      (state.fx[k] || []).forEach(v => items.push(pill('Exclude: ' + flLabel(k, v), () => flHide(k, v), true)));
+    });
     box.hidden = !items.length;
     if (!items.length) { box.replaceChildren(); return; }
     box.replaceChildren(h('button', { class: 'pill clr', type: 'button', onclick: () => $('#clearF').click() }, '× Limpar tudo'), ...items);
@@ -3733,7 +3760,6 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     state.coverUrls.forEach(u => URL.revokeObjectURL(u)); state.coverUrls = [];
     const pf = state.prefs;
     const grid = $('#grid'); grid.replaceChildren();
-    const q = norm(state.q.trim());
     const live = state.books.filter(b => !b.trashed);
     const active = live.filter(b => !b.archived), archived = live.filter(b => b.archived);
     { const cf = $('#clearF'); cf.hidden = !(state.q || flCount() || state.fsr); }
@@ -3752,10 +3778,10 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     $('#tabs').hidden = !state.books.length;
     renderRail(tabLabels);
     $('#showBtn').hidden = !state.books.length;
-    const tabOk = { all: () => true, toread: isToRead, reading: isReading, stats: () => true, series: b => serAll(b).length > 0, lists: b => splitList(b.shelves).length > 0, done: isFinished, archived: () => true }[state.tab] || (() => true);
-    const base = state.tab === 'archived' ? archived : active;
-    const list = base.filter(b => tabOk(b) && (!q || norm([b.title, b.subtitle, b.author, b.fandom, serAll(b).map(x => x.n).join(' '), b.shelves, b.ships, b.cat, b.tags, b.warn, warnList(b).join(' '), b.lang, b.desc].join(' ')).includes(q)) && flMatch(b) && (!state.fsr || serAll(b).some(x => x.n === state.fsr)));
+    const filterBase = flBase(live);
+    const list = filterBase.filter(b => flMatch(b));
     list.sort(state.fsr && curSort() === 'recent' ? (x, y) => (serNo(x, state.fsr) || 1e9) - (serNo(y, state.fsr) || 1e9) : SORTS[curSort()] || SORTS.recent);
+    state.visible = list.map(b => b.id);
     const total = live.reduce((s, b) => s + b.size, 0);
     $('#count').textContent = live.length
       ? active.length + (active.length === 1 ? ' livro' : ' livros') + (archived.length ? ' · ' + archived.length + (archived.length === 1 ? ' arquivado' : ' arquivados') : '') + ' · ' + fmtSize(total)
@@ -3771,7 +3797,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     /* Continuar lendo */
     const cont = $('#cont'); cont.replaceChildren(); cont.hidden = true; cont.onclick = null; cont.onkeydown = null; cont.removeAttribute('role'); cont.removeAttribute('tabindex'); cont.removeAttribute('aria-label'); cont.classList.remove('multi');
     {
-      const reads = active.filter(isReading).sort(SORTS.recent), top = reads[0], dis = state.contHide;
+      const reads = (plain ? active : list).filter(isReading).sort(SORTS.recent), top = reads[0], dis = state.contHide;
       if (top && !(dis && dis.id === top.id && (top.lastOpened || 0) <= dis.t)) {
         const idx = Math.min(Math.max(pf.contI || 0, 0), Math.min(3, reads.length) - 1), last = reads[idx];
         const redo = () => { savePrefs(); renderLibrary(); };
@@ -3798,7 +3824,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     }
     const bySeries = state.tab === 'series', byList = state.tab === 'lists', byGrp = bySeries || byList;
     const per = pf.perPage || 20, grouped = !!(pf.group || byGrp);
-    { const sig = [state.tab, state.q, JSON.stringify(state.fl), state.fcont, state.fsr, curSort(), per, grouped].join('|'); if (sig !== state.pgSig) { state.page = 1; state.pgSig = sig; } }
+    { const sig = [state.tab, state.q, JSON.stringify(state.fl), JSON.stringify(state.fx), state.fcont, state.fsr, curSort(), per, grouped].join('|'); if (sig !== state.pgSig) { state.page = 1; state.pgSig = sig; } }
     const pages = grouped ? 1 : Math.max(1, Math.ceil(list.length / per));
     state.page = Math.min(Math.max(state.page || 1, 1), pages);
     const pFrom = grouped ? 1 : (state.page - 1) * per + 1, pTo = grouped ? list.length : Math.min(list.length, state.page * per);
@@ -3809,9 +3835,9 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     if (pf.group || byGrp) {
       const groups = new Map();
       if (bySeries) list.sort((x, y) => (x.seriesNo || 1e9) - (y.seriesNo || 1e9) || (x.title || '').localeCompare(y.title || '', 'en'));
-      list.forEach(b => { (byList ? splitList(b.shelves) : (bySeries ? serAll(b).map(x => x.n) : [splitList(b.fandom)[0] || 'Não Marcado'])).forEach(k => { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }); });
+      list.forEach(b => { (byList ? splitList(b.shelves) : (bySeries ? serAll(b).map(x => x.n) : [fandomValues(b)[0]])).forEach(k => { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }); });
       if (bySeries) groups.forEach((arr, k) => arr.sort((x, y) => (serNo(x, k) || 1e9) - (serNo(y, k) || 1e9) || (x.title || '').localeCompare(y.title || '', 'en')));
-      const keys = Array.from(groups.keys()).sort((x, y) => (x === 'Não Marcado') - (y === 'Não Marcado') || x.localeCompare(y, 'en'));
+      const keys = Array.from(groups.keys()).sort((x, y) => (!byGrp ? Number(isNoFandom(x)) - Number(isNoFandom(y)) : 0) || x.localeCompare(y, 'en'));
       if (!state.nOpen) state.nOpen = new Set(keys.slice(0, 1));
       const gAllOn = state.gAll && (state.tab === 'all' || state.tab === 'lists') && groups.has(state.gAll.k) && state.gAll.tab === state.tab && !pf.group;
       if (pf.view === 'detail' && byGrp && !pf.group && !gAllOn) { const xb = h('div', { class: 'xbox' }); (bySeries ? renderSeriesGrid : renderShelves)(xb, list); grid.append(xb); }
@@ -3839,7 +3865,6 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     } else {
       list.slice(pFrom - 1, pTo).forEach(b => grid.append(buildCard(b)));
     }
-    state.visible = list.map(b => b.id);
     sizeGroupRows();
     renderPager();
     renderFlt();
@@ -3860,7 +3885,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       case 'rating': return [b.rating || 'Sem classificação'];
       case 'warn': { const l = warnList(b); return l.length ? l : ['Não informado']; }
       case 'cat': { const l = splitList(b.cat); return l.length ? l : ['Sem categoria']; }
-      case 'fandom': { const l = splitList(b.fandom); return l.length ? l : ['Sem fandom']; }
+      case 'fandom': return fandomValues(b);
       case 'ship': { const l = splitList(b.ships); return l.length ? l : ['Sem relacionamento']; }
       case 'chars': { const l = splitList(b.warn); return l.length ? l : ['Sem personagens']; }
       case 'tags': { const l = splitList(b.tags); return l.length ? l : ['Sem tags']; }
@@ -3870,29 +3895,62 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     }
     return [];
   };
+  const flKey = (k, v) => k === 'fandom' && isNoFandom(v) ? NO_FANDOM : String(v == null ? '' : v).trim().normalize('NFC').toLowerCase().replace(/\s+/g, ' ');
+  const flHas = (arr, k, v) => (arr || []).some(x => flKey(k, x) === flKey(k, v));
+  const flLabel = (k, v) => { const label = k === 'bs' ? bsName(v) : k === 'fandom' && isNoFandom(v) ? FANDOM_NONE_LABEL : v; return window.__tr ? window.__tr(String(label)) : String(label); };
   const flCount = () => FL_KEYS.reduce((n, k) => n + ((state.fl[k] || []).length) + ((state.fx[k] || []).length), 0) + (state.fcont ? 1 : 0);
-  const flMatch = b => (!state.fcont || isReading(b)) && FL_KEYS.every(k => { const s = state.fl[k], x = state.fx[k]; return (!s || !s.length || flVals(b, k).some(v => s.indexOf(v) >= 0)) && (!x || !x.length || !flVals(b, k).some(v => x.indexOf(v) >= 0)); });
+  const flMatch = (b, except) => (!state.fcont || isReading(b)) && FL_KEYS.every(k => {
+    if (k === except) return true;
+    const inc = state.fl[k] || [], exc = state.fx[k] || [];
+    if (!inc.length && !exc.length) return true;
+    const vals = flVals(b, k);
+    return (!inc.length || vals.some(v => flHas(inc, k, v))) && !vals.some(v => flHas(exc, k, v));
+  });
+  const flBase = (books = state.books) => {
+    const q = norm(state.q.trim());
+    const tabOk = { all: () => true, toread: isToRead, reading: isReading, stats: () => true, series: b => serAll(b).length > 0, lists: b => splitList(b.shelves).length > 0, done: isFinished, archived: () => true }[state.tab] || (() => true);
+    return books.filter(b => !b.trashed && (state.tab === 'archived' ? !!b.archived : !b.archived) && tabOk(b) &&
+      (!q || norm([b.title, b.subtitle, b.author, fandomValues(b).join(' '), serAll(b).map(x => x.n).join(' '), b.shelves, b.ships, b.cat, b.tags, b.warn, warnList(b).join(' '), b.lang, b.desc].join(' ')).includes(q)) &&
+      (!state.fsr || serAll(b).some(x => x.n === state.fsr)));
+  };
+  const clearAllFilters = () => { state.q = ''; state.fl = {}; state.fx = {}; state.fcont = false; state.fsr = ''; const q = $('#q'); if (q) q.value = ''; renderLibrary(); };
   const flWide = () => matchMedia('(min-width: 760px) and (orientation: landscape)').matches;
-  const flToggle = (k, v) => { const c = state.fl[k] || []; state.fl[k] = c.indexOf(v) >= 0 ? c.filter(x => x !== v) : c.concat([v]); if (state.fx[k]) state.fx[k] = state.fx[k].filter(x => x !== v); renderLibrary(); };
-  const flHide = (k, v) => { const c = state.fx[k] || []; state.fx[k] = c.indexOf(v) >= 0 ? c.filter(x => x !== v) : c.concat([v]); if (state.fl[k]) state.fl[k] = state.fl[k].filter(x => x !== v); renderLibrary(); };
-  const flOptions = (k, live) => {
+  const flToggle = (k, v) => {
+    const c = state.fl[k] || []; state.fl[k] = flHas(c, k, v) ? c.filter(x => !flHas([x], k, v)) : c.concat([v]);
+    if (state.fx[k]) state.fx[k] = state.fx[k].filter(x => !flHas([x], k, v));
+    renderLibrary();
+  };
+  const flHide = (k, v) => {
+    const c = state.fx[k] || []; state.fx[k] = flHas(c, k, v) ? c.filter(x => !flHas([x], k, v)) : c.concat([v]);
+    if (state.fl[k]) state.fl[k] = state.fl[k].filter(x => !flHas([x], k, v));
+    renderLibrary();
+  };
+  const flOptions = (k, base) => {
     const m = new Map();
-    live.forEach(b => flVals(b, k).forEach(v => m.set(v, (m.get(v) || 0) + 1)));
-    (state.fl[k] || []).concat(state.fx[k] || []).forEach(v => { if (!m.has(v)) m.set(v, 0); });
-    let ks = [...m.keys()];
-    ks = k === 'len' ? LEN_ORDER.concat(['Sem tamanho']).filter(x => m.has(x)) : ks.sort((x, y) => (m.get(y) - m.get(x)) || x.localeCompare(y, 'en'));
-    return ks.map(v => [v, m.get(v)]);
+    base.forEach(b => {
+      const matches = flMatch(b, k), seen = new Set();
+      flVals(b, k).forEach(v => {
+        const key = flKey(k, v); if (seen.has(key)) return; seen.add(key);
+        if (!m.has(key)) m.set(key, { v, count: 0, total: 0 });
+        const row = m.get(key); row.total++; if (matches) row.count++;
+      });
+    });
+    (state.fl[k] || []).concat(state.fx[k] || []).forEach(v => { const key = flKey(k, v); if (!m.has(key)) m.set(key, { v, count: 0, total: 0 }); });
+    const rows = [...m.values()];
+    if (k === 'len') rows.sort((a, b) => LEN_ORDER.concat(['Sem tamanho']).indexOf(a.v) - LEN_ORDER.concat(['Sem tamanho']).indexOf(b.v));
+    else rows.sort((a, b) => b.total - a.total || a.v.localeCompare(b.v, 'en'));
+    return rows.map(r => [r.v, r.count]);
   };
   state.flOpen = state.flOpen || { rating: true };
   function buildFlt(host, sheet) {
-    const live = state.books.filter(b => !b.trashed);
+    const live = flBase();
     const keep = host.querySelector('.fp-s'), top = keep ? keep.scrollTop : 0;
     const chip = (label, n, on, fn) => h('button', { class: 'fchip' + (on ? ' on' : ''), type: 'button', 'aria-pressed': String(on), onclick: fn }, label + ' ', h('sup', {}, String(n)));
     const body = [];
     FL_CHIPS.forEach(k => {
       const opts = flOptions(k, live); if (!opts.length) return;
       body.push(h('div', { class: 'fp-g' }, h('div', { class: 'fp-l' }, FL_LABELS[k]),
-        h('div', { class: 'fp-chips' }, ...opts.map(([v, n]) => chip(k === 'bs' ? bsName(v) : v, n, (state.fl[k] || []).indexOf(v) >= 0, () => flToggle(k, v))))));
+        h('div', { class: 'fp-chips' }, ...opts.map(([v, n]) => chip(flLabel(k, v), n, flHas(state.fl[k], k, v), () => flToggle(k, v))))));
     });
     FL_KEYS.filter(k => FL_CHIPS.indexOf(k) < 0).forEach(k => {
       const opts = flOptions(k, live); if (!opts.length) return;
@@ -3901,8 +3959,8 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         h('button', { class: 'fp-ah', type: 'button', 'aria-expanded': String(open), onclick: () => { state.flOpen[k] = !open; renderFlt(); } },
           h('span', {}, FL_LABELS[k] + (c ? ' (' + c + ')' : '')), h('span', { class: 'pm', 'aria-hidden': 'true' }, open ? '−' : '+')),
         open ? h('div', { class: 'fp-ab' }, ...opts.map(([v, n]) => {
-          const hid = (state.fx[k] || []).indexOf(v) >= 0, nm = k === 'bs' ? bsName(v) : v;
-          const cb = h('input', { type: 'checkbox', checked: (state.fl[k] || []).indexOf(v) >= 0 });
+          const hid = flHas(state.fx[k], k, v), nm = flLabel(k, v);
+          const cb = h('input', { type: 'checkbox', checked: flHas(state.fl[k], k, v) });
           cb.addEventListener('change', () => flToggle(k, v));
           return h('div', { class: 'fp-r' + (hid ? ' hid' : '') },
             h('label', { class: 'fp-o' }, cb, h('span', { class: 'lbl' }, nm), h('span', { class: 'n' }, hid ? 'hidden' : String(n))),
@@ -3910,13 +3968,13 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         })) : null));
     });
     const close = () => { if (sheet) { state.fltSheet = false; renderFlt(); } else setFltSide(false); };
-    const n = state.visible ? state.visible.length : 0;
-    const clr = h('button', { class: 'btn', type: 'button', onclick: () => { state.fl = {}; state.fx = {}; state.fcont = false; renderLibrary(); } }, 'Limpar tudo');
+    const n = state.cnt ? state.cnt.n : flBase().filter(b => flMatch(b)).length;
+    const clr = h('button', { class: 'btn', type: 'button', onclick: clearAllFilters }, 'Limpar tudo');
     const wrap = h('div', { class: 'fp' + (sheet ? ' bsheet' : ''), role: sheet ? 'dialog' : null, 'aria-label': 'Filtros' },
       sheet ? h('div', { class: 'grab' }) : null,
       h('div', { class: 'fp-h' }, h('h2', {}, 'Filtros'), h('button', { class: 'btn', type: 'button', 'aria-label': 'Fechar', onclick: close }, '✕')),
       h('div', { class: 'fp-s' }, ...body),
-      h('div', { class: 'fp-f' }, clr, sheet ? h('button', { class: 'btn primary', type: 'button', onclick: close }, 'Ver ' + n + (n === 1 ? ' livro' : ' livros')) : null));
+      h('div', { class: 'fp-f' }, clr, sheet ? h('button', { class: 'btn primary', type: 'button', onclick: close }, 'View ' + n + (n === 1 ? ' book' : ' books')) : null));
     host.replaceChildren(...(sheet ? [h('div', { class: 'sheet-bg', onclick: close }), wrap] : [wrap]));
     const sc = host.querySelector('.fp-s'); if (sc) sc.scrollTop = top;
   }
@@ -4787,7 +4845,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       const cnt = h('div', { class: 'cnt' }, h('b', {}, String(n)), h('span', {}, n === 1 ? 'livro' : 'livros'));
       const books = h('button', { class: 'ib', type: 'button', onclick: () => listBooksDialog(o) }, 'Livros');
       const more = h('button', { class: 'ib', type: 'button', 'aria-label': 'Mais opções de ' + o, 'aria-expanded': 'false' }, '···');
-      const go = h('button', { class: 'rm', type: 'button', onclick: () => { state.fl = {}; state.fcont = false; state.tab = 'lists'; state.gAll = { tab: 'lists', k: o }; closeSheet(); renderLibrary(); window.scrollTo(0, 0); } }, 'Ver');
+      const go = h('button', { class: 'rm', type: 'button', onclick: () => { state.fl = {}; state.fx = {}; state.fcont = false; state.tab = 'lists'; state.gAll = { tab: 'lists', k: o }; closeSheet(); renderLibrary(); window.scrollTo(0, 0); } }, 'Ver');
       const edit = h('button', { class: 'rm', type: 'button' }, 'Editar');
       const del = armBtn(h('button', { class: 'rm', type: 'button' }), 'Excluir', 'Confirmar', async () => { await sugDrop('shelves', o); listsDialog(); });
       const lmore = h('div', { class: 'lmore', hidden: true }, go, edit, del);
@@ -5136,47 +5194,277 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       else { const a = h('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); toast('Backup salvo.'); }
     } catch (e) { toast(e && e.code === 'cancelled' ? 'Backup cancelado.' : 'Não foi possível gerar o backup.'); }
   }
-  async function importBackup(file) {
-    try {
-      if (typeof JSZip === 'undefined') throw new Error('zip');
-      const zip = await JSZip.loadAsync(file);
-      const jf = zip.file('biblioteca.json'); if (!jf) throw new Error('inválido');
-      const data = JSON.parse(await jf.async('string'));
-      let added = 0, skipped = 0, updatedN = 0;
-      for (const d of data.books || []) {
-        if (!d.id || !d.type) continue;
-        const ex = state.books.find(x => x.id === d.id || (x.fileName === d.fileName && x.size === d.size));
-        if (ex) {
-          if ((d.updated || 0) > (ex.updated || 0)) {   // a cópia do backup é mais nova: atualiza os dados (o arquivo e o que é só deste aparelho ficam)
-            const KEEP = ['id', 'cover', 'cloud', 'fileId', 'fileEnc'];
-            Object.keys(ex).forEach(k => { if (KEEP.indexOf(k) < 0 && !(k in d)) delete ex[k]; });
-            Object.keys(d).forEach(k => { if (KEEP.indexOf(k) < 0) ex[k] = d[k]; });
-            if (d.cover) { try { ex.cover = await (await fetch(d.cover)).blob(); } catch (e) {} }
-            const fz0 = zip.file('files/' + d.id + '.' + d.type);
-            if (fz0 && !(await Store.getFile(ex.id))) await Store.putFile(ex.id, await fz0.async('blob'));
-            await Store.putBook(ex, true); updatedN++;
-          } else skipped++;
-          continue;
+  /* Backup Security V3. The exported ZIP format remains v2.
+     Inspect the archive before decompression; validate all entries before a single local commit. */
+  const BACKUP_MIB = 1024 * 1024;
+  const BACKUP_MAX = 1024 * BACKUP_MIB, BACKUP_FILE_MAX = 256 * BACKUP_MIB, BACKUP_JSON_MAX = 64 * BACKUP_MIB;
+  const BACKUP_COUNT = 10000;
+  const BACKUP_TYPES = { pdf:'application/pdf', epub:'application/epub+zip', html:'text/html', txt:'text/plain' };
+  const backupOwn = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
+  const backupObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const backupKey = k => typeof k === 'string' && k.length <= 256 && !['__proto__','prototype','constructor'].includes(k) && !/[\u0000-\u001f\u007f]/.test(k);
+  const backupId = k => backupKey(k) && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(k);
+  const backupNum = (v,min,max,integer=false) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max && (!integer || Number.isSafeInteger(v));
+  const backupText = (v,max=262144) => typeof v === 'string' && v.length <= max && !v.includes('\0');
+  const backupError = message => Object.assign(new Error(message),{backup:true});
+  const backupRequire = (yes,message='Invalid backup data.') => {if(!yes) throw backupError(message);};
+  const BACKUP_CRC = Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
+  async function backupDirectory(file,guard=()=>{}) {
+    backupRequire(file instanceof Blob && file.size >= 22 && file.size <= BACKUP_MAX,'Backup exceeds the 1 GB safety limit or is not a ZIP.');
+    const tailStart = Math.max(0,file.size-65557), tail = new DataView(await file.slice(tailStart).arrayBuffer());
+    guard();
+    let end=-1;
+    for(let i=tail.byteLength-22;i>=0;i--) if(tail.getUint32(i,true)===0x06054b50 && i+22+tail.getUint16(i+20,true)===tail.byteLength){end=i;break;}
+    backupRequire(end>=0,'Invalid ZIP directory.');
+    const count=tail.getUint16(end+10,true), centralSize=tail.getUint32(end+12,true), centralStart=tail.getUint32(end+16,true);
+    backupRequire(tail.getUint16(end+4,true)===0 && tail.getUint16(end+6,true)===0 && tail.getUint16(end+8,true)===count && count>0 && count<=BACKUP_COUNT+2 && centralSize<=8*BACKUP_MIB && centralStart+centralSize===tailStart+end,'Unsupported or oversized ZIP directory.');
+    const dir=new DataView(await file.slice(centralStart,centralStart+centralSize).arrayBuffer());
+    const records=new Map(), ranges=[]; let pos=0,total=0;
+    for(let i=0;i<count;i++){
+      backupRequire(pos+46<=dir.byteLength && dir.getUint32(pos,true)===0x02014b50,'Invalid ZIP entry.');
+      const flags=dir.getUint16(pos+8,true),method=dir.getUint16(pos+10,true),crc=dir.getUint32(pos+16,true),packed=dir.getUint32(pos+20,true),size=dir.getUint32(pos+24,true),nl=dir.getUint16(pos+28,true),xl=dir.getUint16(pos+30,true),cl=dir.getUint16(pos+32,true),offset=dir.getUint32(pos+42,true);
+      backupRequire(!(flags & ~0x080e) && [0,8].includes(method) && dir.getUint16(pos+34,true)===0 && nl>0 && nl<=160 && pos+46+nl+xl+cl<=dir.byteLength && offset+30<=centralStart,'Unsupported ZIP entry.');
+      const name=String.fromCharCode(...new Uint8Array(dir.buffer,pos+46,nl));
+      const match=/^files\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,127})\.(pdf|epub|html|txt)$/.exec(name);
+      backupRequire((name==='biblioteca.json'||name==='files/'||(match&&backupId(match[1])))&&!records.has(name),'Unsafe or duplicate ZIP entry.');
+      const max=name==='biblioteca.json'?BACKUP_JSON_MAX:name==='files/'?0:BACKUP_FILE_MAX;
+      total+=size;
+      backupRequire(size<=max && total<=BACKUP_MAX && (method!==0||size===packed),'Backup contains an oversized entry.');
+      const local=new DataView(await file.slice(offset,offset+30+nl).arrayBuffer());
+      guard();
+      backupRequire(local.byteLength===30+nl && local.getUint32(0,true)===0x04034b50 && local.getUint16(6,true)===flags && local.getUint16(8,true)===method && local.getUint16(26,true)===nl,'Invalid ZIP local header.');
+      const localName=String.fromCharCode(...new Uint8Array(local.buffer,30,nl));
+      const dataStart=offset+30+nl+local.getUint16(28,true);
+      backupRequire(localName===name && dataStart+packed<=centralStart,'Unsafe ZIP entry location.');
+      if(!(flags&8)) backupRequire(local.getUint32(14,true)===crc&&local.getUint32(18,true)===packed&&local.getUint32(22,true)===size,'ZIP size or checksum mismatch.');
+      ranges.push([offset,dataStart+packed]); records.set(name,{size,crc,packed}); pos+=46+nl+xl+cl;
+    }
+    ranges.sort((a,b)=>a[0]-b[0]);
+    backupRequire(pos===dir.byteLength && records.has('biblioteca.json') && ranges.every((r,i)=>i===0||r[0]>=ranges[i-1][1]),'Invalid or overlapping ZIP entries.');
+    return records;
+  }
+  // JSZip 3.10.1 streaming reader. Bound actual output, not just header declarations.
+  function backupRead(zip,records,name,guard=()=>{}){
+    const rec=records.get(name), entry=zip.file(name);
+    backupRequire(rec&&entry&&(!entry.unsafeOriginalName||entry.unsafeOriginalName===name),'Missing or unsafe backup entry.');
+    return new Promise((resolve,reject)=>{
+      const parts=[];let size=0,crc=0xffffffff,done=false;
+      const stream=entry.internalStream('uint8array');
+      const fail=e=>{if(done)return;done=true;stream.pause();reject(e&&e.backup?e:backupError('Corrupted ZIP entry.'));};
+      stream.on('data',chunk=>{
+        if(done)return;
+        try{guard();size+=chunk.length;backupRequire(size<=rec.size,'ZIP entry exceeded declared size.');
+          for(let i=0;i<chunk.length;i++)crc=BACKUP_CRC[(crc^chunk[i])&255]^(crc>>>8);
+          parts.push(chunk);
+        }catch(e){fail(e);}
+      }).on('error',fail).on('end',()=>{
+        if(done)return;
+        try{guard();backupRequire(size===rec.size&&((crc^0xffffffff)>>>0)===rec.crc,'Corrupted ZIP entry checksum.');
+          done=true;resolve(new Blob(parts));
+        }catch(e){fail(e);}
+      }).resume();
+    });
+  }
+  function backupBoolMap(v) {
+    backupRequire(backupObject(v)&&Object.keys(v).length<=2000);
+    const out=Object.create(null);
+    for(const [k,x] of Object.entries(v))if(backupKey(k)&&typeof x==='boolean')out[k]=x;
+    return out;
+  }
+  function backupStrings(v,max=2000) {
+    backupRequire(Array.isArray(v)&&v.length<=max&&v.every(x=>backupText(x,8192)));
+    return [...v];
+  }
+  async function backupCover(value) {
+    if(value==null||value==='')return null;
+    backupRequire(backupText(value,16*BACKUP_MIB),'Invalid or oversized cover.');
+    const m=/^data:(image\/[a-z0-9.+-]+|application\/octet-stream);base64,([a-z0-9+/=\r\n]+)$/i.exec(value);
+    backupRequire(m,'Only embedded image covers are allowed.');
+    let bin;try{bin=atob(m[2]);}catch(_){throw backupError('Invalid cover encoding.');}
+    const bytes=Uint8Array.from(bin,c=>c.charCodeAt(0));
+    const blob=await safeBookImage(new Blob([bytes]),/svg\+xml/i.test(m[1]));
+    backupRequire(blob,'Invalid cover image.');
+    return blob;
+  }
+  async function backupBook(d,now) {
+    backupRequire(backupObject(d)&&backupId(d.id)&&typeof d.type==='string'&&backupOwn(BACKUP_TYPES,d.type)&&backupText(d.fileName,2048)&&d.fileName&&backupNum(d.size,0,BACKUP_FILE_MAX,true),'Invalid book identifier, type or size.');
+    const b={id:d.id,type:d.type,fileName:d.fileName,size:d.size};
+    const strings='title subtitle author fandom ships cat desc lang bookStatus chapters rating statusDate pubDate tags warn series shelves rsMan status'.split(' ');
+    for(const k of strings)if(d[k]!=null){backupRequire(backupText(d[k]));b[k]=d[k];}
+    b.title=b.title||d.fileName;
+    if(d.source!=null){backupRequire(backupText(d.source,8192));const u=bookReference(d.source);if(/^https?:\/\//i.test(u))b.source=u;}
+    for(const k of ['added','lastOpened','updated','finishedAt','trashed'])if(d[k]!=null&&d[k]!==false){
+      backupRequire(backupNum(d[k],0,now+86400000,true),'Invalid book timestamp.');b[k]=d[k];
+    }
+    b.updated=b.updated||b.lastOpened||b.added||0;
+    // A restored Trash item gets a fresh grace period, not an immediate permanent deletion.
+    if(b.trashed)b.trashed=now;
+    for(const k of ['finished','archived','wordsEst','_chErr'])if(d[k]!=null){backupRequire(typeof d[k]==='boolean');b[k]=d[k];}
+    for(const k of ['words','chTotal','chOff','seriesNo'])if(d[k]!=null){backupRequire(backupNum(d[k],0,1000000000,true));b[k]=d[k];}
+    if(d.words===null)b.words=null;
+    if(d.progress!=null){backupRequire(backupNum(d.progress,0,1));b.progress=d.progress;}else b.progress=0;
+    if(d.pos!=null){backupRequire(backupObject(d.pos));const p={};for(const k of ['page','ch','r'])if(backupOwn(d.pos,k)){backupRequire(backupNum(d.pos[k],0,k==='r'?1:10000000,k!=='r'));p[k]=d.pos[k];}b.pos=p;}else b.pos=null;
+    if(d.coverHue!=null){backupRequire(backupNum(d.coverHue,0,360));b.coverHue=d.coverHue;}
+    if(d.coverCrop!=null){const v=d.coverCrop;backupRequire(backupObject(v)&&backupNum(v.z,1,3)&&backupNum(v.x,0,100)&&backupNum(v.y,0,100));b.coverCrop={z:v.z,x:v.x,y:v.y};}
+    if(d.warnings!=null)b.warnings=backupStrings(d.warnings,100);
+    if(d.readCh!=null){backupRequire(Array.isArray(d.readCh)&&d.readCh.length<=100000&&d.readCh.every(x=>backupNum(x,0,10000000,true)));b.readCh=[...d.readCh];}
+    if(d.seriesList!=null){backupRequire(Array.isArray(d.seriesList)&&d.seriesList.length<=1000);b.seriesList=d.seriesList.map(x=>{backupRequire(backupObject(x)&&backupText(x.n,8192)&&backupNum(x.no??0,0,1000000000,true));return {n:x.n,no:x.no??0};});}
+    if(d.editHide!=null)b.editHide=backupBoolMap(d.editHide);
+    b.cover=await backupCover(d.cover);
+    // Never import cloud/file references, account fields, or unknown object keys.
+    return b;
+  }
+  function backupDateKey(k){const m=/^(?:w:)?(\d{4}-\d{2}-\d{2})$/.exec(k);if(!m)return false;const d=new Date(m[1]+'T00:00:00Z');return Number.isFinite(+d)&&d.toISOString().slice(0,10)===m[1];}
+  function backupPrefs(v) {
+    if(v==null)return null;
+    backupRequire(backupObject(v));const out={};
+    const enums={sort:Object.keys(SORTS),view:VIEWS};
+    for(const [k,choices] of Object.entries(enums))if(choices.includes(v[k]))out[k]=v[k];
+    for(const k of ['group','stripe','fltOff'])if(typeof v[k]==='boolean')out[k]=v[k];
+    if(PER_OPTS.includes(v.perPage))out.perPage=v.perPage;
+    if(backupNum(v.contI,0,2,true))out.contI=v.contI;
+    if(Array.isArray(v.order))out.order=[...new Set(v.order.filter(k=>ORDER_DEF.includes(k)))];
+    if(backupObject(v.sortBy)){out.sortBy=Object.create(null);for(const [k,x] of Object.entries(v.sortBy))if(backupKey(k)&&Object.keys(SORTS).includes(x))out.sortBy[k]=x;}
+    if(backupObject(v.bcolors)){out.bcolors={};for(const k of Object.keys(BOOK_COLORS))if(typeof v.bcolors[k]==='string'&&/^#[0-9a-f]{6}$/i.test(v.bcolors[k]))out.bcolors[k]=v.bcolors[k];}
+    for(const k of ['fdc','fdh'])if(backupObject(v[k])){out[k]=Object.create(null);for(const [n,x] of Object.entries(v[k]))if(backupKey(n)&&backupNum(x,0,k==='fdc'?11:360,true))out[k][n]=x;}
+    if(backupObject(v.editHide))out.editHide=backupBoolMap(v.editHide);
+    if(backupObject(v.reader)){
+      const r=v.reader,o={};out.reader=o;
+      const choices={font:['serif','sans','pal','easy'],align:['left','justify','center','right'],mode:['scroll','pages'],anim:['slide','turn','none'],pline:['top','bottom','off'],rt:['','light','dark','sepia','black']};
+      for(const [k,a] of Object.entries(choices))if(a.includes(r[k]))o[k]=r[k];
+      const bounds={lh:[1,3],mw:[10,150],pw:[20,100],speed:[1,10],ps:[0,4],ws:[0,1],cs:[0,1],bright:[0,100]};
+      for(const [k,[min,max]] of Object.entries(bounds))if(backupNum(r[k],min,max))o[k]=r[k];
+      for(const k of ['just','bold','italic','noempty','pct','rauto','autoBtn','nofmt'])if(typeof r[k]==='boolean')o[k]=r[k];
+    }
+    if(backupObject(v.ao3)){out.ao3={};if(backupNum(v.ao3.freq,0,365,true))out.ao3.freq=v.ao3.freq; if(backupNum(v.ao3.last,0,Date.now()+86400000,true))out.ao3.last=v.ao3.last;out.ao3.news={};if(backupText(v.ao3.err,2048))out.ao3.err=v.ao3.err;}
+    return out;
+  }
+  async function prepareBackup(file,guard) {
+    const records=await backupDirectory(file,guard);
+    // JSZip's browser input path needs Blob/FileReader; passing ArrayBuffer also works in Safari.
+    const zip=await JSZip.loadAsync(await file.arrayBuffer());guard();
+    backupRequire(Object.keys(zip.files).length===records.size&&Object.keys(zip.files).every(k=>records.has(k)),'Unsafe ZIP directory names.');
+    let data;try{data=JSON.parse(await (await backupRead(zip,records,'biblioteca.json',guard)).text());}catch(e){throw e.backup?e:backupError('Invalid backup manifest.');}
+    backupRequire(backupObject(data)&&data.app==='My Biblioteca'&&[1,2].includes(data.version)&&Array.isArray(data.books)&&data.books.length<=BACKUP_COUNT,'Unsupported My Biblioteca backup.');
+    const books=[],seen=new Set(),paths=new Set(['biblioteca.json','files/']);let missing=0;
+    for(const raw of data.books){
+      guard();const b=await backupBook(raw,Date.now());guard();
+      backupRequire(!seen.has(b.id),'Duplicate book identifier in backup.');seen.add(b.id);
+      const path='files/'+b.id+'.'+b.type;paths.add(path);
+      let fileRecord=null;
+      if(records.has(path)){
+        const rec=records.get(path);backupRequire(rec.size===b.size,'Book file size does not match backup metadata.');
+        const blob=await backupRead(zip,records,path,guard),buf=await blob.arrayBuffer();guard();
+        const sig=new Uint8Array(buf,0,Math.min(5,buf.byteLength));
+        if(b.type==='pdf')backupRequire(String.fromCharCode(...sig)==='%PDF-','Invalid PDF in backup.');
+        if(b.type==='epub')backupRequire(sig[0]===80&&sig[1]===75&&sig[2]===3&&sig[3]===4,'Invalid EPUB in backup.');
+        fileRecord={buf,type:BACKUP_TYPES[b.type]};
+      }else missing++;
+      books.push({book:b,fileRecord});
+    }
+    backupRequire([...records.keys()].every(k=>paths.has(k)),'Backup contains unreferenced files.');
+    const sug={};if(data.sug!=null){backupRequire(backupObject(data.sug));for(const k of Object.keys(Sug))if(backupOwn(data.sug,k))sug[k]=backupStrings(data.sug[k],10000);}
+    const days=Object.create(null);if(data.days!=null){backupRequire(backupObject(data.days)&&Object.keys(data.days).length<=100000);for(const [k,v] of Object.entries(data.days)){backupRequire(backupDateKey(k)&&backupNum(v,0,1000000000),'Invalid reading statistics.');days[k]=v;}}
+    const show={};if(backupObject(data.show))for(const k of Object.keys(SHOW_DEF))if(typeof data.show[k]==='boolean')show[k]=data.show[k];
+    return {books,sug,days,show,prefs:backupPrefs(data.prefs),missing};
+  }
+  function mergeBackupPrefs(current,incoming){
+    if(!incoming)return current;
+    const out={...current,...incoming};
+    for(const k of ['reader','bcolors','ao3'])if(incoming[k])out[k]={...(current[k]||{}),...incoming[k]};
+    return out;
+  }
+  async function planBackup(data,guard){
+    const next=state.books.slice(),writes=[],raws=[],touches=[],claimed=new Set();
+    const byId=new Map(next.map(b=>[b.id,b])),byFile=new Map(next.map(b=>[JSON.stringify([b.fileName,b.size]),b]));
+    let added=0,updated=0,skipped=0,recovered=0;
+    for(const {book:incoming,fileRecord} of data.books){
+      guard();const ex=byId.get(incoming.id)||byFile.get(JSON.stringify([incoming.fileName,incoming.size]));
+      if(ex){
+        backupRequire(!claimed.has(ex.id)&&ex.type===incoming.type&&ex.fileName===incoming.fileName&&ex.size===incoming.size,'Conflicting book identifiers in backup.');claimed.add(ex.id);
+        const newer=incoming.updated>(ex.updated||0);
+        const rawMissing=fileRecord&&!(await Store.getRaw(ex.id));guard();
+        if(newer){
+          const b={...incoming,id:ex.id,cover:incoming.cover||ex.cover||null};
+          for(const k of ['cloud','fileId','fileEnc'])if(backupOwn(ex,k))b[k]=ex[k];
+          if(!ex.trashed)delete b.trashed; // Never move an existing active book to Trash from a backup.
+          writes.push({book:b,expected:ex,expectedUpdated:ex.updated||0});next[next.indexOf(ex)]=b;touches.push(b);updated++;
+        }else skipped++;
+        if(rawMissing){raws.push([ex.id,fileRecord]);recovered++;if(!newer&&!ex.fileId)touches.push(ex);}
+      }else{
+        const b=incoming;claimed.add(b.id);byId.set(b.id,b);byFile.set(JSON.stringify([b.fileName,b.size]),b);
+        writes.push({book:b,expected:null,expectedUpdated:0});next.push(b);touches.push(b);added++;
+        if(fileRecord)raws.push([b.id,fileRecord]);
+      }
+    }
+    const prefs=mergeBackupPrefs(state.prefs,data.prefs),show={...state.show,...data.show},days={...state.days},suggestions={};
+    for(const [k,v] of Object.entries(data.days))days[k]=Math.max(days[k]||0,v);
+    for(const k of Object.keys(Sug)){
+      const vals=[...Sug[k].list,...(data.sug[k]||[])],seen=new Set();
+      suggestions[k]=vals.filter(x=>{const n=norm(x);if(seen.has(n))return false;seen.add(n);return true;}).sort((a,b)=>a.localeCompare(b,'en'));
+      raws.push([Sug[k].key,suggestions[k]]);
+    }
+    raws.push(['__prefs',prefs],['__exibir',show],['__days',days]);
+    // Prepare copies before entering the IndexedDB transaction (Safari auto-closes idle transactions).
+    for(const w of writes){guard();w.record={...w.book};if(w.book.cover instanceof Blob)w.record.cover={buf:await w.book.cover.arrayBuffer(),type:w.book.cover.type};}
+    guard();
+    return {next,writes,raws,touches,prefs,show,days,suggestions,added,updated,skipped,recovered};
+  }
+  async function commitBackup(plan,guard){
+    guard();
+    if(!Store.db){
+      const b=new Map(Store.mem.books),f=new Map(Store.mem.files);
+      for(const w of plan.writes){const old=b.get(w.book.id);backupRequire(w.expected?old&&(old.updated||0)===w.expectedUpdated:!old,'Library changed; retry import.');b.set(w.book.id,w.record);}
+      for(const [k,v] of plan.raws)f.set(k,v);
+      guard();Store.mem.books=b;Store.mem.files=f;return;
+    }
+    await new Promise((resolve,reject)=>{
+      const tx=Store.db.transaction(['books','files'],'readwrite'),bs=tx.objectStore('books'),fs=tx.objectStore('files');let failure;
+      const abort=e=>{failure=e;try{tx.abort();}catch(_){}};
+      tx.oncomplete=resolve;tx.onabort=()=>reject(failure||tx.error||backupError('Restore cancelled; no changes saved.'));tx.onerror=()=>{};
+      try{
+        guard();
+        for(const w of plan.writes){
+          const req=bs.get(w.book.id);
+          req.onsuccess=()=>{try{guard();const old=req.result;backupRequire(w.expected?old&&(old.updated||0)===w.expectedUpdated:!old,'Library changed; retry import.');bs.put(w.record);}catch(e){abort(e);}};
         }
-        const fz = zip.file('files/' + d.id + '.' + d.type);
-        const b = Object.assign({}, d); b.cover = d.cover ? await (await fetch(d.cover)).blob() : null;
-        if (fz) await Store.putFile(b.id, await fz.async('blob'));
-        await Store.putBook(b); state.books.push(b); added++;
-      }
-      Object.keys(data.sug || {}).forEach(k => { if (Sug[k]) { data.sug[k].forEach(x => sugAdd(k, x)); sugSave(k); } });
-      Object.keys(data.days || {}).forEach(k => { if (+data.days[k] > (state.days[k] || 0)) state.days[k] = +data.days[k]; }); saveDays();
-      let prefsOk = false;
-      if (data.prefs && typeof data.prefs === 'object') {
-        const d = PREF_DEF(), pv = data.prefs, pf = state.prefs;
-        ['bcolors', 'reader', 'ao3', 'fdc', 'fdh', 'editHide'].forEach(k => { if (pv[k] && typeof pv[k] === 'object') pf[k] = Object.assign({}, d[k] || {}, pv[k]); });
-        Object.keys(d).forEach(k => { if (['bcolors', 'reader', 'ao3', 'fdc', 'fdh', 'editHide'].indexOf(k) < 0 && pv[k] !== undefined) pf[k] = pv[k]; });
-        savePrefs(); prefsOk = true;
-      }
-      if (data.show && typeof data.show === 'object') { Object.keys(SHOW_DEF).forEach(k => { if (typeof data.show[k] === 'boolean') state.show[k] = data.show[k]; }); saveShow(); prefsOk = true; }
-      if (prefsOk) applyReaderPrefs();
-      renderLibrary();
-      toast((added || !updatedN ? added + (added === 1 ? ' livro restaurado' : ' livros restaurados') : '') + (updatedN ? (added ? ' · ' : '') + updatedN + (updatedN === 1 ? ' livro atualizado' : ' livros atualizados') : '') + (skipped ? ' · ' + skipped + ' já estavam iguais ou mais novos' : '') + (prefsOk ? ' · preferências aplicadas' : '') + '.', 5000);
-    } catch (e) { toast('Esse arquivo não parece ser um backup do My Biblioteca.', 5000); }
+        for(const [k,v] of plan.raws){
+          if(backupId(k)){
+            // If another tab restored this file meanwhile do not overwrite it.
+            const req=fs.get(k);req.onsuccess=()=>{try{guard();if(!req.result)fs.put(v,k);}catch(e){abort(e);}};
+          }else fs.put(v,k);
+        }
+      }catch(e){abort(e);}
+    });
+  }
+  let backupImporting=false;
+  async function importBackup(file) {
+    if(backupImporting){toast('A backup import is already running.');return;}
+    backupImporting=true;const owner=SB.uid,db=Store.db;
+    const guard=()=>backupRequire(SB.reconcile()&&SB.uid===owner&&Store.db===db,'Account changed. Restore cancelled.');
+    let release=()=>{},inertOld=false,locked=false,committed=false;
+    try{
+      if(typeof JSZip==='undefined')throw backupError('ZIP reader unavailable. Please try again.');
+      toast('Validating backup…',0);guard();
+      const data=await prepareBackup(file,guard);guard();
+      const msg='Restore '+data.books.length+' book records into this '+(owner?'account':'device')+'? Existing newer books will be kept.'+(data.missing?'\n'+data.missing+' records have no book file in this backup. Missing files cannot be recovered from it.':'');
+      if(!confirm(msg)){toast('Backup import cancelled.');return;}
+      inertOld=document.body.inert;document.body.inert=true;locked=true;
+      toast('Restoring backup…',0);
+      release=await Sync.holdBackup();guard();
+      if(owner)await SB.checkActive();guard();
+      const plan=await planBackup(data,guard);guard();
+      await commitBackup(plan,guard);committed=true;
+      guard();
+      state.books=plan.next;state.prefs=plan.prefs;state.show=plan.show;state.days=plan.days;
+      for(const k of Object.keys(Sug))Sug[k].list=plan.suggestions[k];
+      release();release=()=>{};
+      for(const b of plan.touches)Sync.touch(b);
+      Sync.pushDays();
+      applyReaderPrefs();renderLibrary();
+      toast(plan.added+' restored · '+plan.updated+' updated · '+plan.skipped+' unchanged'+(plan.recovered?' · '+plan.recovered+' files recovered':'')+(data.missing?' · '+data.missing+' backup files missing':'')+(Store.db?'':' · Temporary memory only.'),6000);
+    }catch(e){toast(committed?'Backup saved locally. Reload to refresh the library.':((e&&e.backup)?e.message:'Could not restore backup. No changes saved.'),6000);}
+    finally{release();if(locked)document.body.inert=inertOld;backupImporting=false;}
   }
 
   /* ---------- ajustes de leitura, rolagem automática, resumo ---------- */
@@ -6014,7 +6302,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   /* Conta capítulos em segundo plano dos livros que ainda não foram abertos, para o cartão detalhado sempre mostrar. */
   let chBusy = false;
   async function fillChapterCounts() {
-    if (chBusy || typeof JSZip === 'undefined') return; chBusy = true; let changed = false;
+    if (backupImporting || chBusy || typeof JSZip === 'undefined') return; chBusy = true; let changed = false;
     try {
       for (const b of state.books.slice()) {
         if (b.trashed || b.chTotal || b._chErr || (b.type !== 'epub' && b.type !== 'html')) continue;
@@ -6425,7 +6713,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   $('#add2').addEventListener('click', pick);
   $('#file').addEventListener('change', e => { const fl = e.target.files; if (fl && fl.length) addFiles(fl).then(() => { e.target.value = ''; }); });
   $('#q').addEventListener('input', e => { state.q = e.target.value; renderLibrary(); });
-  $('#clearF').addEventListener('click', () => { state.q = ''; state.fl = {}; state.fx = {}; state.fcont = false; state.fsr = ''; $('#q').value = ''; renderLibrary(); });
+  $('#clearF').addEventListener('click', clearAllFilters);
   $('#fltBtn').addEventListener('click', () => { if (flWide()) setFltSide(true); else { state.fltSheet = true; renderFlt(); } });
   $('#fltTog').addEventListener('click', () => setFltSide(fltOff()));
   matchMedia('(min-width: 600px)').addEventListener('change', () => renderFlt());
