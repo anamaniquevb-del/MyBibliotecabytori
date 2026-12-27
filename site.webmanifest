@@ -3,19 +3,19 @@
   "short_name": "MyBibli",
   "icons": [
     {
-      "src": "/web-app-manifest-192x192.png?v=20261227",
+      "src": "/web-app-manifest-192x192.png?v=20261227-2",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/web-app-manifest-512x512.png?v=20261227",
+      "src": "/web-app-manifest-512x512.png?v=20261227-2",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     }
   ],
-  "theme_color": "#04767e",
-  "background_color": "#04767e",
+  "theme_color": "#ffffff",
+  "background_color": "#ffffff",
   "display": "standalone"
 }
