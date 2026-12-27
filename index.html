@@ -1,38 +1,31 @@
-<!doctype html><html lang="en"><head><meta charset=utf8><link id="browser-favicon" rel="icon" type="image/png" sizes="192x192" href="/web-app-manifest-192x192.png?v=20261228" />
-<link id="browser-favicon-fallback" rel="shortcut icon" type="image/png" href="/web-app-manifest-192x192.png?v=20261228" />
-<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261228" />
+<!doctype html><html lang="en"><head><meta charset=utf8><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261228" />
 <meta name="apple-mobile-web-app-title" content="MyBiblioteca" />
 <link rel="manifest" href="/site.webmanifest?v=20261228" />
 
 <script>
 (function () {
   var ua = navigator.userAgent || "";
-  var appleDevice = /iPhone|iPad|iPod|Macintosh/i.test(ua);
 
-  var safariApple = appleDevice &&
+  var safariApple =
+    /iPhone|iPad|iPod|Macintosh/i.test(ua) &&
     /Version\/[\d.]+/i.test(ua) &&
     /Safari\//i.test(ua) &&
     !/CriOS|FxiOS|EdgiOS|EdgA|OPiOS|GSA|DuckDuckGo|YaBrowser|SamsungBrowser|Chrome|Chromium|Firefox|MicroMessenger|FBAN|FBAV|Instagram|Line\//i.test(ua);
 
-  if (!safariApple) return;
+  var icon = document.createElement("link");
 
-  var icon = document.getElementById("browser-favicon");
-  var fallback = document.getElementById("browser-favicon-fallback");
+  icon.rel = "icon";
+  icon.type = "image/png";
+  icon.sizes = safariApple ? "96x96" : "192x192";
 
-  icon.setAttribute("sizes", "96x96");
-  icon.setAttribute("href", "/favicon-96x96.png?v=20261228");
+  icon.href = safariApple
+    ? "/favicon-96x96.png?v=20261228-fix1"
+    : "/web-app-manifest-192x192.png?v=20261228-fix1";
 
-  fallback.setAttribute("type", "image/x-icon");
-  fallback.setAttribute("href", "/favicon.ico?v=20261228");
-
-  var svg = document.createElement("link");
-  svg.setAttribute("rel", "icon");
-  svg.setAttribute("type", "image/svg+xml");
-  svg.setAttribute("href", "/favicon.svg?v=20261228");
-
-  document.head.insertBefore(svg, fallback);
+  document.head.appendChild(icon);
 })();
 </script>
+  
   <meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}
 /* Keep mobile library controls on one line; fit the count to available space. */
 @media (max-width: 599px) {
