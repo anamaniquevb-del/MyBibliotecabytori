@@ -1301,6 +1301,7 @@ body.fsb #lib > .wrap > .topbtns { padding-top: 6px; padding-bottom: 12px; }
 .hlsheet .acts button.pri { flex: 2; border: 0; background: var(--accent); color: var(--accent-fg); font-weight: 600; }
 .hlsheet .del { display: block; margin: 10px auto 0; min-height: 36px; border: 0; background: transparent; color: #F0444C; font: inherit; cursor: pointer; }
 .fvq .nt { margin-top: 8px; font-size: 14px; font-style: italic; color: var(--muted); }
+.ttlfav { margin-right: 5px; color: var(--accent); }
 ::highlight(q0) { background-color: rgb(224 195 90 / 0.38); }
 ::highlight(q1) { background-color: rgb(217 132 159 / 0.38); }
 ::highlight(q2) { background-color: rgb(82 195 156 / 0.38); }
@@ -1841,7 +1842,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     'Não foi possível criar a conta.': 'Could not create the account.',
     'Esse código já foi usado ou revogado.': 'This code was already used or revoked.',
     'Códigos já usados não podem ser apagados.': 'Used codes cannot be deleted.',
-    'Livros': 'Books', 'Frases': 'Quotes', 'Salvar frase': 'Save quote', 'Grifos do livro': 'Book highlights', 'Nos favoritos': 'In favorites', 'Nenhum grifo com este filtro.': 'No highlights with this filter.', 'Nenhum grifo neste livro ainda. Segure uma palavra ou frase para grifar.': 'No highlights in this book yet. Press and hold a word or sentence to highlight it.', 'Não foi possível apagar o grifo.': "Couldn't delete the highlight.", 'Toque em uma frase para grifar': 'Tap a sentence to highlight', 'Concluir': 'Done', 'Nota': 'Note', 'Adicionar nota (opcional)': 'Add a note (optional)', 'Salvar nos favoritos': 'Save to favorites', 'Salvar grifo': 'Save highlight', 'Remover grifo': 'Remove highlight', 'Grifo salvo.': 'Highlight saved.', 'Grifo salvo nos favoritos.': 'Highlight saved to favorites.', 'Grifo removido.': 'Highlight removed.', 'Não foi possível salvar o grifo.': "Couldn't save the highlight.", 'Os grifos não funcionam em PDF.': "Highlights don't work in PDF files.", 'Azul': 'Blue', 'Rosa': 'Pink', 'Amarelo': 'Yellow', 'Ir ao trecho': 'Go to passage', 'Apagar': 'Delete', 'Apagar frase': 'Delete quote', 'Frase apagada.': 'Quote deleted.', 'Filtrar por cor': 'Filter by color', 'Nenhuma frase com este filtro.': 'No quotes with this filter.', 'Não encontrei esse trecho no livro.': "Couldn't find this passage in the book.", 'Nenhuma frase salva ainda. Durante a leitura, segure uma palavra ou frase para grifar e salve nos favoritos.': 'No saved quotes yet. While reading, press and hold a word or sentence to highlight it, then save it to favorites.', 'Remover frase': 'Remove quote', 'Frase removida.': 'Quote removed.', 'Frase salva em Favoritos.': 'Quote saved to Favorites.', 'Essa frase já está nos favoritos.': 'This quote is already saved.', 'Não foi possível salvar a frase.': "Couldn't save the quote.", 'Trecho longo demais. Selecione até 2.000 caracteres.': 'Selection too long. Select up to 2,000 characters.', 'Nenhuma frase encontrada para essa busca.': 'No quotes match this search.', 'Nenhuma frase salva ainda. Durante a leitura, selecione um trecho e toque em “Salvar frase”.': 'No saved quotes yet. While reading, select a passage and tap “Save quote”.',
+    'Grifos do livro': 'Book highlights', 'Nos favoritos': 'In favorites', 'Nenhum grifo com este filtro.': 'No highlights with this filter.', 'Nenhum grifo neste livro ainda. Segure uma palavra ou frase para grifar.': 'No highlights in this book yet. Press and hold a word or sentence to highlight it.', 'Não foi possível apagar o grifo.': "Couldn't delete the highlight.", 'Nota': 'Note', 'Adicionar nota (opcional)': 'Add a note (optional)', 'Salvar grifo': 'Save highlight', 'Remover grifo': 'Remove highlight', 'Grifo salvo.': 'Highlight saved.', 'Grifo removido.': 'Highlight removed.', 'Não foi possível salvar o grifo.': "Couldn't save the highlight.", 'Azul': 'Blue', 'Rosa': 'Pink', 'Amarelo': 'Yellow', 'Ir ao trecho': 'Go to passage', 'Apagar': 'Delete', 'Filtrar por cor': 'Filter by color', 'Não encontrei esse trecho no livro.': "Couldn't find this passage in the book.", 'Trecho longo demais. Selecione até 2.000 caracteres.': 'Selection too long. Select up to 2,000 characters.',
     'Remover': 'Remove', 'Editar': 'Edit', 'Informações': 'Info', 'Fechar': 'Close', 'Voltar': 'Back', 'Salvar': 'Save', 'Cancelar': 'Cancel', 'Excluir': 'Delete', 'Ver': 'View', 'Confirmar': 'Confirm',
     'Adicionar': 'Add', 'Desfazer': 'Undo', 'Restaurar': 'Restore', 'Dispensar': 'Dismiss', 'Pronto': 'Done', 'Nesta lista · ':'In this list · ','Todos os livros · ':'All books · ','Livros · ':'Books · ','Nada aqui ainda':'Nothing here yet','Nenhum livro encontrado':'No books match','Remover':'Remove', 'Preencher': 'Fill in', 'Preencher pela AO3': 'Fill in from AO3',
     'Mais ações': 'More actions', 'Abrir livro': 'Open book', 'Abrir detalhes': 'Open details', 'Detalhes': 'Details', 'Guardar de volta': 'Put back',
@@ -3788,7 +3789,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   function buildNormalCard(b) {
     if (state.prefs.view === 'detail') return buildDetailCard(b);
     const open = h('button', { class: 'open', type: 'button', 'aria-label': 'Abrir ' + b.title, onclick: () => { if (state.selMode) toggleSel(b); else openBookUi(b); } },
-      coverEl(b), h('span', { class: 'ctext' }, h('span', { class: 'ttl' }, bookTitle(b)), cardParts(b),
+      coverEl(b), h('span', { class: 'ctext' }, h('span', { class: 'ttl' }, isFav(b) ? h('span', { class: 'ttlfav', role: 'img', 'aria-label': 'Nos favoritos', title: 'Nos favoritos' }, '★') : null, bookTitle(b)), cardParts(b),
         Sync.active && b.size > Sync.LIMIT ? h('span', { class: 'meta' }, 'Só neste aparelho (acima de 50 MB)') : null));
     attachLongPress(open, () => { if (!state.selMode) infoBook(b); });
     return h('article', { class: 'card' + (state.sel.has(b.id) ? ' sel' : ''), 'data-id': b.id }, open);
@@ -3909,7 +3910,6 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       mine.forEach(q => { const r = qRange(prose, q.t, q.k); if (r) (by[q.c || 0] = by[q.c || 0] || []).push(r); });
       [0, 1, 2, 3].forEach(i => { if (by[i]) CSS.highlights.set('q' + i, new Highlight(...by[i])); else CSS.highlights.delete('q' + i); });
     }
-    qWatch.takeRecords();
   }
   let qPaintT = 0;
   const qWatch = new MutationObserver(() => { clearTimeout(qPaintT); qPaintT = setTimeout(qPaint, 120); });
@@ -3936,19 +3936,6 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
   }
   /* ===== Highlights: folha de grifo ===== */
   let hlEl = null, hlDraft = null;
-  const HL_BLOCK = 'p,li,blockquote,h1,h2,h3,h4,h5,h6,dd,dt,td,pre,div';
-  function hlSentences(block) {
-    const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT), parts = []; let all = '', n;
-    while ((n = w.nextNode())) { parts.push([n, all.length]); all += n.data; }
-    const segs = window.Intl && Intl.Segmenter ? Array.from(new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(all), x => [x.index, x.segment])
-      : Array.from(all.matchAll(/[^.!?…]+(?:[.!?…]+["”’')\]]*\s*|$)/g), m => [m.index, m[0]]);
-    const at = (off, end) => { for (let i = parts.length - 1; i >= 0; i--) if (parts[i][1] < off || (!end && parts[i][1] === off)) return [parts[i][0], off - parts[i][1]]; return [parts[0][0], 0]; };
-    return segs.filter(x => x[1].trim()).map(x => {
-      const from = x[0] + x[1].length - x[1].trimStart().length, to = x[0] + x[1].trimEnd().length, r = document.createRange();
-      r.setStart(...at(from, false)); r.setEnd(...at(to, true));
-      return r;
-    });
-  }
   function hlPreview(r) { if (window.CSS && CSS.highlights && window.Highlight) { if (r) { const x = new Highlight(r); x.priority = 2; CSS.highlights.set('qsel', x); } else CSS.highlights.delete('qsel'); } }
   function hlClear() { if (hlEl) hlEl.remove(); hlEl = null; hlDraft = null; hlPreview(null); }
   function hlStop() { hlClear(); }
@@ -4010,7 +3997,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     const card = q => h('blockquote', { class: 'fvq', style: '--q:' + QCOLORS[(q.c || 0) % QCOLORS.length] },
       h('p', { translate: 'no' }, q.t),
       q.note ? h('p', { class: 'nt', translate: 'no' }, q.note) : null,
-      h('footer', {}, h('span', {}, q.n ? 'Cap. ' + q.n : null),
+      h('footer', {}, h('span', {}, q.n ? 'Ch. ' + q.n : null),
         h('button', { type: 'button', onclick: () => { closeSheet(); state.qJump = { id: b.id, q: q }; qArrive(); } }, 'Ir ao trecho'),
         h('button', { type: 'button', class: 'del', onclick: async () => {
           const prev = b.quotes; b.quotes = prev.filter(o => o.id !== q.id);
