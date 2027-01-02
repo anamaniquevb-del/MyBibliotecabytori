@@ -1435,6 +1435,11 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .xs-back { align-self: flex-start; height: 40px; padding: 0 16px 0 12px; border: 0; border-radius: 20px; background: var(--accent-soft); color: var(--fg); font: inherit; font-size: 15px; cursor: pointer; }
 .xs-title { display: flex; align-items: baseline; gap: 10px; }
 .xs-title b { font-size: 26px; }
+.ser-edit { flex: none; align-self: center; margin-left: auto; width: 34px; min-height: 36px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 1.25rem; text-align: center; cursor: pointer; }
+.xs-title .ser-edit { margin-right: 15px; }
+.ser-edit { transform: scaleX(-1); }
+.xs-title .ser-edit, .gh .ser-edit { align-self: baseline; min-height: 0; line-height: 1; position: relative; top: 3px; }
+.fp-h .bdp-ic svg { width: 16px; height: 16px; }
 .xs-row { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--fg); text-align: left; cursor: pointer; font: inherit; width: 100%; }
 .xs-c { flex: none; width: 52px; height: 76px; display: flex; flex-direction: column; border-radius: 7px; overflow: hidden; }
 .xs-c .xcv { flex: 1; } .xs-c em { height: 5px; }
@@ -1896,7 +1901,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     'Marque o que aparece embaixo de cada livro e segure o ≡ e arraste para mudar a ordem. O título sempre aparece, e tudo continua disponível em Informações.': 'Choose what shows under each book, and press and hold ≡ and drag to change the order. The title always shows, and everything stays available under Info.',
     'Buscar livro': 'Search book', 'Buscar livro para a lista': 'Search a book for the list', 'Marque os livros que fazem parte desta lista.': 'Select the books that belong to this list.',
     'Adicione livros à estante primeiro.': 'Add books to the shelf first.', 'Nome da nova lista (ex.: Favoritos, Ler nas férias)': 'New list name (e.g. Favorites, Vacation reads)', 'Criar lista': 'Create list',
-    'Essa lista já existe.': 'That list already exists.', 'Salvar nome': 'Save name', 'Lista renomeada.': 'List renamed.', 'Removido de Ler.': 'Removed from To read.', 'Movido para Ler.': 'Moved to To read.', 'Esse livro já está em Ler.': 'This book is already in To read.', 'Mover para Ler': 'Move to To read', 'Já está em Ler': 'Already in To read', 'Esse livro já está na lista': 'This book is already in the list',
+    'Essa lista já existe.': 'That list already exists.', 'Renomear série': 'Rename series', 'Nome da série': 'Series name', 'Juntar séries': 'Merge series', 'Série renomeada.': 'Series renamed.', 'Já existe uma série com esse nome. Toque em "Juntar séries" para unir as duas.': 'A series with this name already exists. Tap "Merge series" to combine them.', 'Não foi possível salvar o novo nome em todos os livros.': "Couldn't save the new name in every book.", 'Salvar nome': 'Save name', 'Lista renomeada.': 'List renamed.', 'Removido de Ler.': 'Removed from To read.', 'Movido para Ler.': 'Moved to To read.', 'Esse livro já está em Ler.': 'This book is already in To read.', 'Mover para Ler': 'Move to To read', 'Já está em Ler': 'Already in To read', 'Esse livro já está na lista': 'This book is already in the list',
     'Crie quantas listas quiser. Para mudar o nome de uma lista, toque em Editar. Com "Livros" você escolhe o que entra em cada uma.': 'Create as many lists as you like. To rename a list, tap Edit. With "Books" you choose what goes in each one.',
     'Você ainda não criou nenhuma lista.': "You haven't created any lists yet.", 'Fandoms salvos': 'Saved fandoms', 'Categorias salvas': 'Saved categories', 'Relacionamentos salvos': 'Saved relationships', 'Listas salvas': 'Saved lists',
     /* AO3 */
@@ -4086,7 +4091,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     if (state.fsr && list.length) {
       const all = live.filter(b => serAll(b).some(x => x.n === state.fsr));
       contSr.hidden = false;
-      contSr.append(h('div', { class: 'conttxt' }, h('span', { class: 'k' }, 'Série'), h('span', { class: 'n' }, state.fsr), h('span', { class: 'meta' }, all.filter(isDone).length + ' de ' + all.length + (all.length === 1 ? ' livro lido' : ' livros lidos'))));
+      contSr.append(h('div', { class: 'conttxt' }, h('span', { class: 'k' }, 'Série'), h('span', { class: 'n' }, state.fsr), h('span', { class: 'meta' }, all.filter(isDone).length + ' de ' + all.length + (all.length === 1 ? ' livro lido' : ' livros lidos'))), serEditBtn(state.fsr));
     }
     const bySeries = state.tab === 'series', byList = state.tab === 'lists', byGrp = bySeries || byList;
     const per = pf.perPage || 20, grouped = plain && !!(pf.group || byGrp);
@@ -4127,7 +4132,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
         inner._upd = () => { const ov = inner.scrollWidth > inner.clientWidth + 2; arr.hidden = !ov; wrap.classList.toggle('noov', !ov || inner.scrollWidth - inner.clientWidth - inner.scrollLeft < 4); };
         inner.addEventListener('scroll', inner._upd, { passive: true });
         const all = (state.tab === 'all' || state.tab === 'lists') ? h('button', { class: 'gall', type: 'button', onclick: () => { state.gAll = { tab: state.tab, k: k }; renderLibrary(); window.scrollTo(0, 0); } }, 'Ver todos ›') : null;
-        grid.append(h('section', { class: 'gsec' }, h('h2', { class: 'gh' }, k, h('span', { class: 'meta' }, cnt), all, arr), wrap));
+        grid.append(h('section', { class: 'gsec' }, h('h2', { class: 'gh' }, k, h('span', { class: 'meta' }, cnt), all, arr, bySeries ? serEditBtn(k) : null), wrap));
       });
     } else {
       list.slice(pFrom - 1, pTo).forEach(b => {
@@ -4306,7 +4311,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     const clr = h('button', { class: 'btn', type: 'button', onclick: clearAllFilters }, 'Limpar tudo');
     const wrap = h('div', { class: 'fp' + (sheet ? ' bsheet' : ''), role: sheet ? 'dialog' : null, 'aria-label': 'Filtros' },
       sheet ? h('div', { class: 'grab' }) : null,
-      h('div', { class: 'fp-h' }, h('h2', {}, 'Filtros'), h('button', { class: 'btn', type: 'button', 'aria-label': 'Fechar', onclick: close }, '✕')),
+      h('div', { class: 'fp-h' }, h('h2', {}, 'Filtros'), (() => { const x = h('button', { type: 'button', class: 'bdp-ic', title: 'Fechar', 'aria-label': 'Fechar', onclick: close }); x.innerHTML = BDI.x; return x; })()),
       body, h('div', { class: 'fp-f' }, clr, view));
     host.replaceChildren(...(sheet ? [h('div', { class: 'sheet-bg', onclick: close }), wrap] : [wrap]));
     const panel = { wrap, body, sections, view, sheet };
@@ -4483,6 +4488,55 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
     if (b.cover) { const u = URL.createObjectURL(b.cover); state.coverUrls.push(u); e.append(h('img', { src: u, alt: '' })); }
     return e;
   }
+  /* ---------- renomear séries ---------- */
+  async function renameSeries(oldN, newN) {
+    const o = norm(oldN), t = norm(newN);
+    let fail = 0;
+    for (const b of state.books.filter(x => serAll(x).some(y => norm(y.n) === o))) {
+      const out = [];
+      serAll(b).forEach(x => {
+        const k = norm(x.n), n = (k === o || k === t) ? newN : x.n;
+        const had = out.find(y => norm(y.n) === norm(n));
+        if (had) { if (x.no && (!had.no || k === t)) had.no = x.no; } else out.push({ n: n, no: x.no || 0 });
+      });
+      serSet(b, out);
+      try { await Store.putBook(b); } catch (e) { fail++; }
+    }
+    if (state.serSel === oldN) state.serSel = newN;
+    if (state.fsr === oldN) state.fsr = newN;
+    if (state.gAll && state.tab === 'series' && state.gAll.k === oldN) state.gAll.k = newN;
+    if (state.nOpen && state.tab === 'series' && state.nOpen.delete(oldN)) state.nOpen.add(newN);
+    renderLibrary(); return fail;
+  }
+  function renameSeriesDialog(name) {
+    const inp = h('input', { class: 'fld', type: 'text', value: name, maxlength: '120', 'aria-label': 'Nome da série' });
+    const msg = h('p', { class: 'cdesc', hidden: true }, 'Já existe uma série com esse nome. Toque em "Juntar séries" para unir as duas.');
+    const save = h('button', { class: 'btn primary', type: 'button' }, 'Salvar nome');
+    let merge = '', busy = false;
+    const doSave = async () => {
+      let nn = inp.value.replace(/\s+/g, ' ').trim();
+      if (!nn || busy) return;
+      if (nn === name) { closeSheet(); return; }
+      const other = state.books.flatMap(b => serAll(b).map(x => x.n)).find(x => norm(x) === norm(nn) && norm(x) !== norm(name));
+      if (other) {
+        if (merge !== norm(nn)) { merge = norm(nn); msg.hidden = false; save.textContent = 'Juntar séries'; return; }
+        nn = other;
+      }
+      busy = true; save.disabled = true;
+      const fail = await renameSeries(name, nn);
+      closeSheet(); toast(fail ? 'Não foi possível salvar o novo nome em todos os livros.' : 'Série renomeada.');
+    };
+    save.addEventListener('click', doSave);
+    inp.addEventListener('input', () => { merge = ''; msg.hidden = true; save.textContent = 'Salvar nome'; });
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSave(); } });
+    $('#sheetHost').replaceChildren(h('div', { class: 'sheet-bg', onclick: closeSheet }),
+      h('div', { class: 'dlg', role: 'dialog', 'aria-label': 'Renomear série' },
+        h('h2', {}, 'Renomear série'), inp, msg,
+        h('div', { class: 'row left' }, save, h('button', { class: 'btn', type: 'button', onclick: closeSheet }, 'Cancelar'))));
+    inp.focus(); inp.select();
+  }
+  const serEditBtn = name => h('button', { class: 'ser-edit', type: 'button', title: 'Renomear série', 'aria-label': 'Renomear série', onclick: e => { e.stopPropagation(); renameSeriesDialog(name); } }, '✎');
+
   function renderSeriesGrid(box, bl) {
     const groups = new Map(); bl.forEach(b => serAll(b).forEach(x => { if (!groups.has(x.n)) groups.set(x.n, []); groups.get(x.n).push(b); })); groups.forEach((arr, k) => arr.sort((x, y) => (serNo(x, k) || 1e9) - (serNo(y, k) || 1e9) || (x.title || '').localeCompare(y.title || '', 'en')));
     if (state.serSel && !groups.has(state.serSel)) state.serSel = null;
@@ -4490,7 +4544,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       const items = groups.get(state.serSel);
       box.append(h('div', { class: 'xs-detail' },
         h('button', { class: 'xs-back', type: 'button', onclick: () => { state.serSel = null; renderLibrary(); } }, '‹ Séries'),
-        h('div', { class: 'xs-title' }, h('b', {}, state.serSel), h('span', {}, items.length + (items.length === 1 ? ' livro' : ' livros'))),
+        h('div', { class: 'xs-title' }, h('b', {}, state.serSel), h('span', {}, items.length + (items.length === 1 ? ' livro' : ' livros')), serEditBtn(state.serSel)),
         h('div', { class: 'grid detail' }, items.map(b => buildCard(b)))));
       return;
     }
@@ -4553,6 +4607,7 @@ body.fsb:not(.vbar) #lib > .wrap > .top { padding-bottom: 12px; }
       pages > 1 ? h('button', { class: 'rbtn', type: 'button', 'aria-label': 'Próxima página', onclick: () => step(1) }, ic('M6 9l6 6 6-6')) : null);
     v.addEventListener('scroll', () => sizeVtrack(v), { passive: true });
     tg.addEventListener('click', () => { const o = !sec.classList.contains('open'); sec.classList.toggle('open', o); tg.setAttribute('aria-expanded', String(o)); if (o) state.nOpen.add(k); else state.nOpen.delete(k); if (o) sizeVtrack(v); });
+    if (state.tab === 'series') foot.append(serEditBtn(k));
     sec.append(tg, h('div', { class: 'n-body' }, v, foot));
     return sec;
   }
